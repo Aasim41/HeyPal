@@ -51,4 +51,5 @@ android/app/src/main/assets/capacitor.plugins.json
 *.jks
 *.keystore
 release-key*
+android/app/google-services.json
 
