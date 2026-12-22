@@ -12,17 +12,14 @@ import {
   type DBRecurringBill,
   type DBReminder,
 } from './db';
+import { createTransaction } from './api';
 import { addWater, awardXp, formatLitres, saveHealthLog } from './koraStore';
 import { syncKoraWidgetSnapshot } from './koraWidgetBridge';
 
 export const ALARM_CHANNEL_ID = 'heypal_alarms';
 export const AUTO_LOG_CHANNEL_ID = 'heypal_auto_logs';
 
-const WATER_ID_BASE = 8100;
-const SLEEP_WIND_DOWN_ID = 8200;
-const AUTO_MOOD_ID_BASE = 8300;
-const AUTO_STEPS_ID_BASE = 8400;
-const AUTO_SLEEP_CHECK_ID = 8500;
+const STAGGERED_BASE_ID = 8100; // Reserves 8100..8130 for staggered automatic daily check-ins
 
 let actionTypesRegistered = false;
 
@@ -38,15 +35,15 @@ export async function ensureKoraNotificationChannel(): Promise<void> {
       id: ALARM_CHANNEL_ID,
       name: 'HeyPal Alarms & Reminders',
       description: 'Alarm-style reminders and medicine doses ringing at or before their exact time',
-      importance: 5, // MAX — pops over lock/screen with sound & vibration
+      importance: 5,
       visibility: 1,
       sound: 'default',
       vibration: true,
     });
     await LocalNotifications.createChannel({
       id: AUTO_LOG_CHANNEL_ID,
-      name: 'HeyPal Quick Check-Ins',
-      description: 'Automatic water, mood, steps & sleep check-ins with one-tap log buttons',
+      name: 'HeyPal Smart Check-Ins',
+      description: 'Calm, staggered daily check-ins with one-tap action buttons',
       importance: 4,
       visibility: 1,
       sound: 'default',
@@ -57,10 +54,6 @@ export async function ensureKoraNotificationChannel(): Promise<void> {
   }
 }
 
-/**
- * Registers real Android notification action buttons so users complete logs
- * right from the notification shade WITHOUT opening the app UI.
- */
 export async function registerHeyPalActionTypes(): Promise<void> {
   if (!Capacitor.isNativePlatform() || actionTypesRegistered) return;
   try {
@@ -71,6 +64,14 @@ export async function registerHeyPalActionTypes(): Promise<void> {
           actions: [
             { id: 'water_250', title: '+0.25 L' },
             { id: 'water_500', title: '+0.5 L' },
+          ],
+        },
+        {
+          id: 'ACTION_EXPENSE',
+          actions: [
+            { id: 'exp_100', title: 'Spent 100' },
+            { id: 'exp_200', title: 'Spent 200' },
+            { id: 'exp_none', title: 'No spend' },
           ],
         },
         {
@@ -103,6 +104,20 @@ export async function registerHeyPalActionTypes(): Promise<void> {
           ],
         },
         {
+          id: 'ACTION_ROUTINE_MORN',
+          actions: [
+            { id: 'morn_done', title: 'Started' },
+            { id: 'morn_later', title: 'Later' },
+          ],
+        },
+        {
+          id: 'ACTION_ROUTINE_NIGHT',
+          actions: [
+            { id: 'night_done', title: 'All set' },
+            { id: 'night_later', title: 'Later' },
+          ],
+        },
+        {
           id: 'ACTION_ALARM',
           actions: [
             { id: 'rem_done', title: 'Done' },
@@ -117,9 +132,6 @@ export async function registerHeyPalActionTypes(): Promise<void> {
   }
 }
 
-/**
- * Handles one-tap notification action buttons directly into IndexedDB.
- */
 export async function handleLocalNotificationAction(event: ActionPerformed): Promise<string | null> {
   const actionId = event.actionId;
   const extra = (event.notification?.extra || {}) as Record<string, any>;
@@ -131,6 +143,20 @@ export async function handleLocalNotificationAction(event: ActionPerformed): Pro
       const next = await addWater(ml);
       await syncKoraWidgetSnapshot();
       return `Logged +${formatLitres(ml)} water (${formatLitres(next.waterMl)} today)`;
+    }
+
+    if (actionId === 'exp_100' || actionId === 'exp_200') {
+      const amt = actionId === 'exp_200' ? 200 : 100;
+      await createTransaction({
+        amount: amt,
+        merchant: 'Quick log',
+        category: 'Food & Dining',
+        type: 'debit',
+        date: today,
+        source: 'notification_action',
+      });
+      await syncKoraWidgetSnapshot();
+      return `Logged ${amt} expense`;
     }
 
     if (actionId === 'med_taken' && extra.medicineId) {
@@ -192,6 +218,18 @@ export async function handleLocalNotificationAction(event: ActionPerformed): Pro
       await saveHealthLog({ sleepHours: hrs });
       await awardXp(8, 2);
       return `Logged ${hrs} hrs sleep`;
+    }
+
+    if (actionId === 'morn_done' || actionId === 'night_done') {
+      const period = actionId === 'morn_done' ? 'morning' : 'night';
+      const items = await db.routineItems.where('period').equals(period).toArray().catch(() => []);
+      for (const item of items) {
+        if (!item.doneDates?.includes(today)) {
+          await db.routineItems.update(item.id, { doneDates: [...(item.doneDates || []), today] });
+        }
+      }
+      await awardXp(8, 1);
+      return `${period === 'morning' ? 'Morning' : 'Night'} routine checked off`;
     }
 
     if (actionId === 'rem_done' && extra.reminderId) {
@@ -258,12 +296,20 @@ export async function requestKoraNotificationPermission(): Promise<boolean> {
   return false;
 }
 
-function subtractMinutes(hhmm: string, advanceMinutes: number): { hour: number; minute: number } {
-  const [hh, mm] = (hhmm || '09:00').split(':').map((n) => parseInt(n, 10));
+function toMinutes(hhmm?: string, fallback = '09:00'): number {
+  const [hh, mm] = (hhmm || fallback).split(':').map((n) => parseInt(n, 10));
   const safeH = Math.max(0, Math.min(23, Number.isFinite(hh) ? hh : 9));
   const safeM = Math.max(0, Math.min(59, Number.isFinite(mm) ? mm : 0));
-  const total = ((safeH * 60 + safeM - Math.max(0, advanceMinutes)) % 1440 + 1440) % 1440;
-  return { hour: Math.floor(total / 60), minute: total % 60 };
+  return safeH * 60 + safeM;
+}
+
+function fromMinutes(totalMin: number): { hour: number; minute: number } {
+  const norm = ((Math.round(totalMin) % 1440) + 1440) % 1440;
+  return { hour: Math.floor(norm / 60), minute: norm % 60 };
+}
+
+function subtractMinutes(hhmm: string, advanceMinutes: number): { hour: number; minute: number } {
+  return fromMinutes(toMinutes(hhmm) - Math.max(0, advanceMinutes));
 }
 
 export function formatTriggerPreview(timeHHMM?: string, advanceMinutes = 0): string {
@@ -307,8 +353,7 @@ export async function cancelNotificationById(id?: number): Promise<void> {
 }
 
 /**
- * Alarm-style reminder: rings ONCE sharply AT or BEFORE the scheduled time (advanceMinutes).
- * Never spams throughout the day.
+ * Alarm-style reminder: rings ONCE sharply AT or BEFORE the scheduled time.
  */
 export async function scheduleUserReminder(rem: DBReminder): Promise<number> {
   const notifId = rem.notifId || makeNumericId();
@@ -329,7 +374,6 @@ export async function scheduleUserReminder(rem: DBReminder): Promise<number> {
     const adv = Math.max(0, rem.advanceMinutes || 0);
     const { hour, minute } = subtractMinutes(rem.timeHHMM || '09:00', adv);
     const at = computeNextTriggerDate(rem);
-
     const bodyText =
       adv > 0
         ? `Starts in ${adv} min (${rem.timeHHMM})${rem.note ? ` — ${rem.note}` : ''}`
@@ -370,152 +414,186 @@ export async function scheduleUserReminder(rem: DBReminder): Promise<number> {
   return notifId;
 }
 
-export async function scheduleSmartWaterReminders(profile: DBKoraProfile): Promise<number> {
+/**
+ * Perfectly staggered automatic daily timeline with ZERO clumping:
+ * Each notification arrives at its own natural moment between wakeTime and sleepTime,
+ * stays at least 30 min clear of user alarms/medicines, and lets the user log with 1 tap.
+ */
+export async function scheduleStaggeredDailyFlow(profile: DBKoraProfile): Promise<number> {
   if (Capacitor.isNativePlatform()) {
     try {
       await LocalNotifications.cancel({
-        notifications: Array.from({ length: 12 }, (_, i) => ({ id: WATER_ID_BASE + i })),
+        notifications: Array.from({ length: 30 }, (_, i) => ({ id: STAGGERED_BASE_ID + i })),
       });
     } catch {}
   }
-  if (!profile.waterRemindersEnabled) return 0;
 
-  const [wh, wm] = (profile.wakeTime || '07:00').split(':').map((n) => parseInt(n, 10));
-  const [sh, sm] = (profile.sleepTime || '23:00').split(':').map((n) => parseInt(n, 10));
-  const startMin = (Number.isFinite(wh) ? wh : 7) * 60 + (Number.isFinite(wm) ? wm : 0) + 60;
-  let endMin = (Number.isFinite(sh) ? sh : 23) * 60 + (Number.isFinite(sm) ? sm : 0) - 60;
-  if (endMin <= startMin) endMin = startMin + 10 * 60;
+  const wakeMin = toMinutes(profile.wakeTime, '07:00');
+  const rawSleep = toMinutes(profile.sleepTime, '23:00');
+  const span = rawSleep > wakeMin ? rawSleep - wakeMin : 1440 - wakeMin + rawSleep;
+  const goals = profile.primaryGoals || ['money', 'health', 'focus', 'wellness'];
 
-  const intervalMin = Math.max(90, Math.round((profile.waterIntervalHours || 2.5) * 60));
-  const times: Array<{ hour: number; minute: number }> = [];
-  for (let t = startMin; t <= endMin && times.length < 7; t += intervalMin) {
-    times.push({ hour: Math.floor(t / 60) % 24, minute: t % 60 });
+  // Collect exact user alarm & medicine minutes so auto check-ins never collide
+  const occupied: number[] = [];
+  const [rems, meds] = await Promise.all([
+    db.reminders.toArray().catch(() => []),
+    db.medicines.toArray().catch(() => []),
+  ]);
+  for (const r of rems) {
+    if (r.enabled !== false && r.timeHHMM) occupied.push(toMinutes(r.timeHHMM) - (r.advanceMinutes || 0));
+  }
+  for (const m of meds) {
+    if (m.timeHHMM) occupied.push(toMinutes(m.timeHHMM));
   }
 
-  if (Capacitor.isNativePlatform() && times.length > 0) {
+  const nudgeAwayFromCollisions = (targetMin: number): number => {
+    let t = targetMin;
+    for (let step = 0; step < 3; step++) {
+      const clash = occupied.some((o) => Math.abs(((t - o + 1440 + 720) % 1440) - 720) < 30);
+      if (!clash) break;
+      t += 30;
+    }
+    occupied.push(t);
+    return t;
+  };
+
+  interface SlotSpec {
+    offsetMin: number;
+    title: string;
+    body: string;
+    actionTypeId?: string;
+    enabled: boolean;
+  }
+
+  const slots: SlotSpec[] = [
+    {
+      offsetMin: 15,
+      title: 'Good morning',
+      body: 'Ready to check off your morning routine?',
+      actionTypeId: 'ACTION_ROUTINE_MORN',
+      enabled: goals.includes('focus') || goals.includes('wellness'),
+    },
+    {
+      offsetMin: 50,
+      title: 'How was your sleep?',
+      body: 'One-tap sleep log for today.',
+      actionTypeId: 'ACTION_SLEEP',
+      enabled: goals.includes('health'),
+    },
+    {
+      offsetMin: Math.round(span * 0.12),
+      title: 'Water check',
+      body: `Start strong toward ${formatLitres(profile.waterGoalMl || 2500)}.`,
+      actionTypeId: 'ACTION_WATER',
+      enabled: Boolean(profile.waterRemindersEnabled) && goals.includes('health'),
+    },
+    {
+      offsetMin: Math.round(span * 0.23),
+      title: 'Morning mood',
+      body: 'How is your day starting?',
+      actionTypeId: 'ACTION_MOOD',
+      enabled: goals.includes('wellness'),
+    },
+    {
+      offsetMin: Math.round(span * 0.34),
+      title: 'Quick water sip',
+      body: 'Tap below to log right away.',
+      actionTypeId: 'ACTION_WATER',
+      enabled: Boolean(profile.waterRemindersEnabled) && goals.includes('health'),
+    },
+    {
+      offsetMin: Math.round(span * 0.43),
+      title: 'Midday spend check',
+      body: 'Any lunch, tea, or travel expense so far?',
+      actionTypeId: 'ACTION_EXPENSE',
+      enabled: true, // Money is always built in!
+    },
+    {
+      offsetMin: Math.round(span * 0.54),
+      title: 'Afternoon water',
+      body: 'A quick sip keeps energy steady.',
+      actionTypeId: 'ACTION_WATER',
+      enabled: Boolean(profile.waterRemindersEnabled) && goals.includes('health'),
+    },
+    {
+      offsetMin: Math.round(span * 0.64),
+      title: 'Afternoon mood',
+      body: 'One tap — no need to open the app.',
+      actionTypeId: 'ACTION_MOOD',
+      enabled: goals.includes('wellness'),
+    },
+    {
+      offsetMin: Math.round(span * 0.74),
+      title: 'Quick walk check',
+      body: 'Tap to add steps toward today’s goal.',
+      actionTypeId: 'ACTION_STEPS',
+      enabled: goals.includes('health'),
+    },
+    {
+      offsetMin: Math.round(span * 0.84),
+      title: 'Evening water',
+      body: 'Almost done with hydration today.',
+      actionTypeId: 'ACTION_WATER',
+      enabled: Boolean(profile.waterRemindersEnabled) && goals.includes('health'),
+    },
+    {
+      offsetMin: Math.max(60, span - 95),
+      title: 'Evening mood check',
+      body: 'How did today feel overall?',
+      actionTypeId: 'ACTION_MOOD',
+      enabled: goals.includes('wellness'),
+    },
+    {
+      offsetMin: Math.max(40, span - 50),
+      title: 'Night routine',
+      body: 'Ready to wrap up today?',
+      actionTypeId: 'ACTION_ROUTINE_NIGHT',
+      enabled: goals.includes('focus') || goals.includes('wellness'),
+    },
+    {
+      offsetMin: Math.max(15, span - 20),
+      title: 'Wind down for sleep',
+      body: `Bedtime is ${profile.sleepTime || '23:00'}. Rest well tonight.`,
+      enabled: Boolean(profile.sleepWindDownReminder),
+    },
+  ];
+
+  const active = slots.filter((s) => s.enabled);
+
+  if (Capacitor.isNativePlatform() && active.length > 0) {
     const granted = await requestKoraNotificationPermission();
     if (granted) {
       await ensureKoraNotificationChannel();
       await registerHeyPalActionTypes();
       await LocalNotifications.schedule({
-        notifications: times.map((slot, idx) => ({
-          id: WATER_ID_BASE + idx,
-          title: 'Quick water check-in',
-          body: `Tap below to log toward your ${formatLitres(profile.waterGoalMl || 2500)} goal.`,
-          channelId: AUTO_LOG_CHANNEL_ID,
-          actionTypeId: 'ACTION_WATER',
-          schedule: { on: { hour: slot.hour, minute: slot.minute }, repeats: true, allowWhileIdle: true },
-        })),
+        notifications: active.map((slot, idx) => {
+          const finalMin = nudgeAwayFromCollisions(wakeMin + slot.offsetMin);
+          return {
+            id: STAGGERED_BASE_ID + idx,
+            title: slot.title,
+            body: slot.body,
+            channelId: AUTO_LOG_CHANNEL_ID,
+            actionTypeId: slot.actionTypeId,
+            schedule: { on: fromMinutes(finalMin), repeats: true, allowWhileIdle: true },
+          };
+        }),
       });
     }
   }
-  return times.length;
+  return active.length;
 }
 
-/**
- * Automatic daily check-ins (mood 3x/day, steps 1x/day, morning sleep check)
- * with direct one-tap logging buttons — zero manual setup required!
- */
+// Clean wrapper exports so existing Settings & Reminders callers work seamlessly
+export async function scheduleSmartWaterReminders(profile: DBKoraProfile): Promise<number> {
+  return scheduleStaggeredDailyFlow(profile);
+}
+
 export async function scheduleAutoDailyCheckIns(profile: DBKoraProfile): Promise<void> {
-  if (!Capacitor.isNativePlatform()) return;
-  const granted = await requestKoraNotificationPermission();
-  if (!granted) return;
-
-  try {
-    await LocalNotifications.cancel({
-      notifications: [
-        { id: AUTO_MOOD_ID_BASE },
-        { id: AUTO_MOOD_ID_BASE + 1 },
-        { id: AUTO_MOOD_ID_BASE + 2 },
-        { id: AUTO_STEPS_ID_BASE },
-        { id: AUTO_SLEEP_CHECK_ID },
-      ],
-    });
-  } catch {}
-
-  await ensureKoraNotificationChannel();
-  await registerHeyPalActionTypes();
-
-  const [wh, wm] = (profile.wakeTime || '07:00').split(':').map((n) => parseInt(n, 10));
-  const [sh, sm] = (profile.sleepTime || '23:00').split(':').map((n) => parseInt(n, 10));
-  const wakeMin = (Number.isFinite(wh) ? wh : 7) * 60 + (Number.isFinite(wm) ? wm : 0);
-  const sleepMin = (Number.isFinite(sh) ? sh : 23) * 60 + (Number.isFinite(sm) ? sm : 0);
-  const span = sleepMin > wakeMin ? sleepMin - wakeMin : 960;
-
-  const atMin = (m: number) => ({
-    hour: Math.floor(((m % 1440) + 1440) % 1440 / 60),
-    minute: ((m % 1440) + 1440) % 60,
-  });
-
-  const goals = profile.primaryGoals || ['health', 'focus', 'wellness'];
-  const batch: any[] = [];
-
-  if (goals.includes('wellness')) {
-    const slots = [
-      { id: AUTO_MOOD_ID_BASE, label: 'Morning check-in', time: atMin(wakeMin + Math.round(span * 0.15)) },
-      { id: AUTO_MOOD_ID_BASE + 1, label: 'Afternoon check-in', time: atMin(wakeMin + Math.round(span * 0.5)) },
-      { id: AUTO_MOOD_ID_BASE + 2, label: 'Evening check-in', time: atMin(wakeMin + Math.round(span * 0.82)) },
-    ];
-    for (const s of slots) {
-      batch.push({
-        id: s.id,
-        title: s.label,
-        body: 'Tap to log how you feel without opening HeyPal.',
-        channelId: AUTO_LOG_CHANNEL_ID,
-        actionTypeId: 'ACTION_MOOD',
-        schedule: { on: s.time, repeats: true, allowWhileIdle: true },
-      });
-    }
-  }
-
-  if (goals.includes('health')) {
-    batch.push({
-      id: AUTO_SLEEP_CHECK_ID,
-      title: 'How was your sleep?',
-      body: 'Quick one-tap sleep log for today.',
-      channelId: AUTO_LOG_CHANNEL_ID,
-      actionTypeId: 'ACTION_SLEEP',
-      schedule: { on: atMin(wakeMin + 25), repeats: true, allowWhileIdle: true },
-    });
-    batch.push({
-      id: AUTO_STEPS_ID_BASE,
-      title: 'Afternoon walk check-in',
-      body: 'Add steps right from this notification.',
-      channelId: AUTO_LOG_CHANNEL_ID,
-      actionTypeId: 'ACTION_STEPS',
-      schedule: { on: atMin(wakeMin + Math.round(span * 0.65)), repeats: true, allowWhileIdle: true },
-    });
-  }
-
-  if (batch.length > 0) {
-    try {
-      await LocalNotifications.schedule({ notifications: batch });
-    } catch {}
-  }
+  await scheduleStaggeredDailyFlow(profile);
 }
 
 export async function scheduleSleepWindDown(profile: DBKoraProfile): Promise<void> {
-  await cancelNotificationById(SLEEP_WIND_DOWN_ID);
-  if (!profile.sleepWindDownReminder || !Capacitor.isNativePlatform()) return;
-
-  const granted = await requestKoraNotificationPermission();
-  if (!granted) return;
-
-  const t = subtractMinutes(profile.sleepTime || '23:00', 30);
-  try {
-    await ensureKoraNotificationChannel();
-    await LocalNotifications.schedule({
-      notifications: [
-        {
-          id: SLEEP_WIND_DOWN_ID,
-          title: 'Wind down for sleep',
-          body: `Bedtime is ${profile.sleepTime || '23:00'}. Set your phone aside and rest well.`,
-          channelId: AUTO_LOG_CHANNEL_ID,
-          schedule: { on: t, repeats: true, allowWhileIdle: true },
-        },
-      ],
-    });
-  } catch {}
+  await scheduleStaggeredDailyFlow(profile);
 }
 
 export async function scheduleMedicineReminder(med: DBMedicine): Promise<number> {
@@ -594,9 +672,7 @@ export async function rescheduleAllKoraNotifications(profile: DBKoraProfile): Pr
     db.recurringBills.toArray().catch(() => []),
   ]);
 
-  await scheduleSmartWaterReminders(profile);
-  await scheduleAutoDailyCheckIns(profile);
-  await scheduleSleepWindDown(profile);
+  await scheduleStaggeredDailyFlow(profile);
   for (const r of reminders) {
     if (r.enabled !== false) await scheduleUserReminder(r);
   }

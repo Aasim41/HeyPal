@@ -12,10 +12,11 @@ export const metadata: Metadata = {
   manifest: "/manifest.json",
   icons: {
     icon: [
-      { url: "/lumina_icon.png", type: "image/png" },
+      { url: "/heypal-logo.svg", type: "image/svg+xml" },
+      { url: "/icon-192x192.png", type: "image/png" },
       { url: "/favicon.ico" },
     ],
-    apple: "/lumina_icon.png",
+    apple: "/icon-512x512.png",
   },
   appleWebApp: {
     capable: true,
