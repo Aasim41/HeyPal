@@ -7,6 +7,12 @@ const config: CapacitorConfig = {
   server: {
     androidScheme: 'https',
   },
+  plugins: {
+    LocalNotifications: {
+      smallIcon: 'ic_stat_heypal',
+      iconColor: '#2A6B4F',
+    },
+  },
 };
 
 export default config;

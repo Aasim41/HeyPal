@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { ArrowLeft, Download, CheckSquare, Timer, Dumbbell, Smile, Wallet, Droplets } from 'lucide-react';
 import { BottomNav } from '@/components/BottomNav';
 import { CircularProgress } from '@/components/CircularProgress';
@@ -8,6 +8,7 @@ import { useKoraGsapEntrance } from '@/components/KoraGsapMotion';
 import { db, toLocalDateStr } from '@/lib/db';
 import { currencySymbol, ensureKoraProfile, formatLitres } from '@/lib/koraStore';
 import { downloadMonthlyPdfReport } from '@/lib/koraPdfReport';
+import { subscribeDataUpdated } from '@/lib/dataEvents';
 import { appNavigate } from '@/lib/utils';
 import toast from 'react-hot-toast';
 
@@ -21,13 +22,15 @@ export default function WeeklyReviewPage() {
     moodPct: 0,
     spent: 0,
     waterAvg: 0,
+    stepsAvg: 0,
+    sleepAvg: 0,
     currency: '₹',
   });
   const [exporting, setExporting] = useState(false);
   const [yearInfo, setYearInfo] = useState<{ year: number; pct: number; daysLeft: number } | null>(null);
   const scopeRef = useKoraGsapEntrance([]);
 
-  useEffect(() => {
+  const loadStats = useCallback(() => {
     const now = new Date();
     const year = now.getFullYear();
     const start = new Date(year, 0, 1);
@@ -74,6 +77,14 @@ export default function WeeklyReviewPage() {
       const waterAvg = recentWaterLogs.length
         ? Math.round(recentWaterLogs.reduce((s, h) => s + h.waterMl, 0) / recentWaterLogs.length)
         : 0;
+      const recentStepsLogs = health.filter((h) => h.date >= cutoffISO && h.steps > 0);
+      const stepsAvg = recentStepsLogs.length
+        ? Math.round(recentStepsLogs.reduce((s, h) => s + h.steps, 0) / recentStepsLogs.length)
+        : 0;
+      const recentSleepLogs = health.filter((h) => h.date >= cutoffISO && h.sleepHours > 0);
+      const sleepAvg = recentSleepLogs.length
+        ? Number((recentSleepLogs.reduce((s, h) => s + h.sleepHours, 0) / recentSleepLogs.length).toFixed(1))
+        : 0;
 
       setStats({
         tasksDone: tasks.filter((t) => t.completed).length,
@@ -84,10 +95,17 @@ export default function WeeklyReviewPage() {
         moodPct: Math.round((moodMean / 5) * 100),
         spent: Math.round(recentSpentPaise / 100),
         waterAvg,
+        stepsAvg,
+        sleepAvg,
         currency: currencySymbol(p.currency),
       });
     });
   }, []);
+
+  useEffect(() => {
+    loadStats();
+    return subscribeDataUpdated(() => loadStats());
+  }, [loadStats]);
 
   const handlePdf = async () => {
     setExporting(true);
@@ -149,6 +167,17 @@ export default function WeeklyReviewPage() {
               </div>
             );
           })}
+        </div>
+
+        <div className="grid grid-cols-2 gap-3" data-gsap="card">
+          <div className="bg-white border border-[#E3D9CA] rounded-2xl px-4 py-3 text-center">
+            <p className="text-sm font-bold text-[#1D7A5F]">{stats.stepsAvg > 0 ? stats.stepsAvg.toLocaleString() : '—'}</p>
+            <p className="text-[11px] text-[#79624E]">Avg steps / day</p>
+          </div>
+          <div className="bg-white border border-[#E3D9CA] rounded-2xl px-4 py-3 text-center">
+            <p className="text-sm font-bold text-[#6B518A]">{stats.sleepAvg > 0 ? `${stats.sleepAvg} hrs` : '—'}</p>
+            <p className="text-[11px] text-[#79624E]">Avg sleep / night</p>
+          </div>
         </div>
 
         <div className="bg-white border border-[#E3D9CA] rounded-3xl p-4 space-y-3" data-gsap="card">

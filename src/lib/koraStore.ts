@@ -12,6 +12,7 @@ import {
   type UserGender,
   type WorkoutType,
 } from './db';
+import { emitDataUpdated } from './dataEvents';
 
 // ── Unit Helpers (Litres for water, ft/in + cm for height) ────────
 
@@ -831,6 +832,7 @@ export async function saveHealthLog(patch: Partial<DBHealthLog>, date = todayISO
     updated_at: nowISO(),
   };
   await db.healthLogs.put(next);
+  emitDataUpdated('health');
   return next;
 }
 
@@ -864,6 +866,7 @@ export async function logWorkout(input: {
     created_at: nowISO(),
   };
   await db.workouts.put(entry);
+  emitDataUpdated('health');
   const cur = await ensureKoraProfile();
   await awardXp(Math.min(60, 15 + Math.round(input.durationMin / 2)), 3, {
     totalWorkouts: (cur.totalWorkouts || 0) + 1,

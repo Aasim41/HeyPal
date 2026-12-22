@@ -19,6 +19,8 @@ import {
   type KoraTaskPriority,
 } from '@/lib/db';
 import { awardXp, ensureKoraProfile } from '@/lib/koraStore';
+import { makeNumericId, scheduleAlarmWithResult } from '@/lib/koraNotifications';
+import { subscribeDataUpdated } from '@/lib/dataEvents';
 import toast from 'react-hot-toast';
 
 export function FocusPanel({ initialMinutes }: { initialMinutes?: number }) {
@@ -176,6 +178,9 @@ export function TasksHabitsPanel() {
 
   useEffect(() => {
     load();
+    return subscribeDataUpdated((kind) => {
+      if (kind === 'all' || kind === 'tasks' || kind === 'habits' || kind === 'reminders') load();
+    });
   }, [load]);
 
   const doneCount = tasks.filter((t) => t.completed).length;
@@ -229,9 +234,30 @@ export function TasksHabitsPanel() {
   const addReminder = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newRem.trim()) return;
-    await db.reminders.put({ id: generateId(), title: newRem.trim(), remindAt: new Date(Date.now() + 60 * 60 * 1000).toISOString(), repeat: 'none', completed: false, created_at: nowISO() });
+    const target = new Date(Date.now() + 60 * 60 * 1000);
+    const timeHHMM = `${String(target.getHours()).padStart(2, '0')}:${String(target.getMinutes()).padStart(2, '0')}`;
+    const dateISO = toLocalDateStr(target);
+    const rem: DBReminder = {
+      id: generateId(),
+      title: newRem.trim(),
+      timeHHMM,
+      dateISO,
+      remindAt: target.toISOString(),
+      repeat: 'none',
+      advanceMinutes: 0,
+      enabled: true,
+      notifId: makeNumericId(),
+      completed: false,
+      created_at: nowISO(),
+    };
+    await db.reminders.put(rem);
+    const res = await scheduleAlarmWithResult(rem);
     setNewRem('');
-    toast.success('Reminder saved');
+    if (!res.scheduled && res.reason === 'permission_denied') {
+      toast.error('Allow notifications in phone settings to ring.');
+    } else {
+      toast.success(`Alarm set for ${timeHHMM}`);
+    }
     load();
   };
 

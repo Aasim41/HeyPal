@@ -7,17 +7,23 @@ import { LocalNotifications } from '@capacitor/local-notifications';
 import { ensureKoraProfile } from '@/lib/koraStore';
 import {
   checkDueWebReminders,
+  ensureKoraNotificationChannel,
+  getKoraNotificationPermissionState,
   handleLocalNotificationAction,
   registerHeyPalActionTypes,
+  requestKoraNotificationPermission,
   rescheduleAllKoraNotifications,
 } from '@/lib/koraNotifications';
+import { syncPhoneStepsToHealthLog } from '@/lib/nativeStepCounter';
 import { syncKoraWidgetSnapshot } from '@/lib/koraWidgetBridge';
 import toast from 'react-hot-toast';
 
+const PROMPTED_NOTIF_KEY = 'heypal_notif_prompted_v2';
+const PROMPTED_STEPS_KEY = 'heypal_steps_prompted_v1';
+
 /**
- * Keeps alarm reminders, automatic actionable check-ins, and the Android Widget synced.
- * Also handles one-tap notification action buttons (+0.25L, Taken, Mood, Steps, Sleep, Snooze)
- * so logs finish even without opening the app UI.
+ * Keeps alarms, sleep-based personalized check-ins, automatic hardware step sync,
+ * and the Android Widget synced across app launches and resumes.
  */
 export function KoraNotificationBootstrap() {
   const firedRef = useRef<Set<string>>(new Set());
@@ -25,25 +31,56 @@ export function KoraNotificationBootstrap() {
   useEffect(() => {
     let alive = true;
 
-    const sync = async () => {
+    const sync = async (allowOneTimePrompt = false) => {
       try {
         const profile = await ensureKoraProfile();
         if (!alive || !profile.onboardingCompleted) return;
-        await syncKoraWidgetSnapshot();
+
         if (Capacitor.isNativePlatform()) {
+          await ensureKoraNotificationChannel();
           await registerHeyPalActionTypes();
-          await rescheduleAllKoraNotifications(profile);
+
+          let state = await getKoraNotificationPermissionState();
+          if (allowOneTimePrompt && state === 'prompt') {
+            try {
+              if (window.localStorage.getItem(PROMPTED_NOTIF_KEY) !== '1') {
+                window.localStorage.setItem(PROMPTED_NOTIF_KEY, '1');
+                const ok = await requestKoraNotificationPermission();
+                state = ok ? 'granted' : 'denied';
+              }
+            } catch {}
+          }
+
+          if (state === 'granted') {
+            await rescheduleAllKoraNotifications(profile);
+          }
+
+          // Automatically sync phone hardware step counter on launch & resume
+          let askSteps = false;
+          if (allowOneTimePrompt) {
+            try {
+              if (window.localStorage.getItem(PROMPTED_STEPS_KEY) !== '1') {
+                window.localStorage.setItem(PROMPTED_STEPS_KEY, '1');
+                askSteps = true;
+              }
+            } catch {}
+          }
+          await syncPhoneStepsToHealthLog({ requestIfNeeded: askSteps });
         }
-      } catch {}
+
+        await syncKoraWidgetSnapshot();
+      } catch (err) {
+        console.warn('KoraNotificationBootstrap sync failed:', err);
+      }
     };
 
-    sync();
+    sync(true);
 
     let appStateSub: any = null;
     let actionSub: any = null;
     if (Capacitor.isNativePlatform()) {
       CapApp.addListener('appStateChange', ({ isActive }) => {
-        if (isActive) sync();
+        if (isActive) sync(false);
       }).then((sub) => {
         appStateSub = sub;
       }).catch(() => {});

@@ -9,10 +9,7 @@ import androidx.core.content.ContextCompat;
 
 import com.getcapacitor.BridgeActivity;
 
-import androidx.work.PeriodicWorkRequest;
 import androidx.work.WorkManager;
-import androidx.work.ExistingPeriodicWorkPolicy;
-import java.util.concurrent.TimeUnit;
 
 public class MainActivity extends BridgeActivity {
     @Override
@@ -26,6 +23,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(NativeSmsPlugin.class);
         registerPlugin(NativeQrScannerPlugin.class);
         registerPlugin(NativeNotificationPlugin.class);
+        registerPlugin(NativeStepCounterPlugin.class);
         super.onCreate(savedInstanceState);
 
         // Allow video playback without a user gesture (needed for live camera preview)
@@ -33,13 +31,7 @@ public class MainActivity extends BridgeActivity {
             getBridge().getWebView().getSettings().setMediaPlaybackRequiresUserGesture(false);
         }
 
-        PeriodicWorkRequest engagementRequest =
-            new PeriodicWorkRequest.Builder(EngagementWorker.class, 12, TimeUnit.HOURS)
-                .build();
-        WorkManager.getInstance(this).enqueueUniquePeriodicWork(
-            "LuminaEngagementWorker",
-            ExistingPeriodicWorkPolicy.KEEP,
-            engagementRequest
-        );
+        // Remove legacy Lumina background notification worker so only HeyPal's own alarms & check-ins fire
+        WorkManager.getInstance(this).cancelUniqueWork("LuminaEngagementWorker");
     }
 }

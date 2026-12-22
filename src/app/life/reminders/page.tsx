@@ -6,11 +6,11 @@ import {
   Bell,
   Plus,
   Trash2,
-  Droplets,
-  Moon,
   Clock,
   CheckCircle2,
+  ShieldAlert,
 } from 'lucide-react';
+import { Capacitor } from '@capacitor/core';
 import { BottomNav } from '@/components/BottomNav';
 import { ClockTimePicker } from '@/components/ClockTimePicker';
 import { useKoraGsapEntrance } from '@/components/KoraGsapMotion';
@@ -19,21 +19,20 @@ import {
   generateId,
   nowISO,
   todayISO,
-  type DBKoraProfile,
   type DBReminder,
   type ReminderCategory,
 } from '@/lib/db';
-import { ensureKoraProfile, updateKoraProfile } from '@/lib/koraStore';
 import {
   cancelNotificationById,
   formatTriggerPreview,
+  getExactAlarmSettingState,
   getKoraNotificationPermissionState,
   makeNumericId,
+  requestExactAlarmPermission,
   requestKoraNotificationPermission,
-  scheduleSleepWindDown,
-  scheduleSmartWaterReminders,
-  scheduleUserReminder,
+  scheduleAlarmWithResult,
 } from '@/lib/koraNotifications';
+import { subscribeDataUpdated } from '@/lib/dataEvents';
 import { appNavigate } from '@/lib/utils';
 import toast from 'react-hot-toast';
 
@@ -62,11 +61,8 @@ const ADVANCE_OPTIONS = [
   { mins: 60, label: '1h before' },
 ];
 
-export default function RemindersPage() {
-  const [profile, setProfile] = useState<DBKoraProfile | null>(null);
-  const [reminders, setReminders] = useState<DBReminder[]>([]);
-
-  // Minimal clean alarm-style reminder form
+export default function AlarmsPage() {
+  const [alarms, setAlarms] = useState<DBReminder[]>([]);
   const [title, setTitle] = useState('');
   const [timeHHMM, setTimeHHMM] = useState('09:00');
   const [advanceMinutes, setAdvanceMinutes] = useState(0);
@@ -75,32 +71,36 @@ export default function RemindersPage() {
   const [category, setCategory] = useState<ReminderCategory>('custom');
   const [note, setNote] = useState('');
   const [permState, setPermState] = useState<'granted' | 'denied' | 'prompt' | 'unsupported'>('prompt');
+  const [exactState, setExactState] = useState<'granted' | 'denied' | 'unsupported'>('unsupported');
 
   const scopeRef = useKoraGsapEntrance([]);
 
   const load = useCallback(async () => {
-    const [p, list, state] = await Promise.all([
-      ensureKoraProfile(),
+    const [list, state, exact] = await Promise.all([
       db.reminders.orderBy('created_at').reverse().toArray().catch(() => []),
       getKoraNotificationPermissionState(),
+      getExactAlarmSettingState(),
     ]);
-    setProfile(p);
-    setReminders(list);
+    setAlarms(list);
     setPermState(state);
+    setExactState(exact);
   }, []);
 
   useEffect(() => {
     load();
+    return subscribeDataUpdated((kind) => {
+      if (kind === 'all' || kind === 'reminders') load();
+    });
   }, [load]);
 
-  const handleAddReminder = async (e: React.FormEvent) => {
+  const handleAddAlarm = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim()) {
-      toast.error('Please enter a reminder title.');
+      toast.error('Please enter an alarm label.');
       return;
     }
     const notifId = makeNumericId();
-    const rem: DBReminder = {
+    const alarm: DBReminder = {
       id: generateId(),
       title: title.trim(),
       timeHHMM,
@@ -115,54 +115,39 @@ export default function RemindersPage() {
       completed: false,
       created_at: nowISO(),
     };
-    await db.reminders.put(rem);
-    await scheduleUserReminder(rem);
+    await db.reminders.put(alarm);
+    const res = await scheduleAlarmWithResult(alarm);
     setTitle('');
     setNote('');
-    toast.success('Reminder scheduled');
+    if (!res.scheduled && res.reason === 'permission_denied') {
+      toast.error('Alarm saved. Please allow notifications in phone settings.');
+    } else if (!res.scheduled && res.reason === 'error') {
+      toast.error('Could not schedule alarm on this device.');
+    } else {
+      toast.success(`Alarm set for ${formatTriggerPreview(timeHHMM, advanceMinutes)}`);
+    }
     load();
   };
 
-  const toggleReminder = async (rem: DBReminder) => {
+  const toggleAlarm = async (rem: DBReminder) => {
     const nextEnabled = rem.enabled === false;
     const updated: DBReminder = { ...rem, enabled: nextEnabled };
     await db.reminders.put(updated);
-    if (nextEnabled) await scheduleUserReminder(updated);
-    else await cancelNotificationById(updated.notifId);
+    if (nextEnabled) {
+      const res = await scheduleAlarmWithResult(updated);
+      if (!res.scheduled && res.reason === 'permission_denied') {
+        toast.error('Allow notifications in phone settings.');
+      }
+    } else {
+      await cancelNotificationById(updated.notifId);
+    }
     load();
   };
 
-  const deleteReminder = async (rem: DBReminder) => {
+  const deleteAlarm = async (rem: DBReminder) => {
     await cancelNotificationById(rem.notifId);
     await db.reminders.delete(rem.id);
     load();
-  };
-
-  const handleWaterToggle = async () => {
-    if (!profile) return;
-    const next = !profile.waterRemindersEnabled;
-    if (next) await requestKoraNotificationPermission();
-    const updated = await updateKoraProfile({ waterRemindersEnabled: next });
-    const count = await scheduleSmartWaterReminders(updated);
-    setProfile(updated);
-    toast.success(next ? `Scheduled ${count} water reminders between ${updated.wakeTime} and ${updated.sleepTime}` : 'Water reminders turned off');
-  };
-
-  const handleWaterInterval = async (hours: number) => {
-    if (!profile) return;
-    const updated = await updateKoraProfile({ waterIntervalHours: hours });
-    const count = await scheduleSmartWaterReminders(updated);
-    setProfile(updated);
-    if (updated.waterRemindersEnabled) toast.success(`Updated to every ${hours}h (${count} nudges/day)`);
-  };
-
-  const handleSleepToggle = async () => {
-    if (!profile) return;
-    const next = !profile.sleepWindDownReminder;
-    const updated = await updateKoraProfile({ sleepWindDownReminder: next });
-    await scheduleSleepWindDown(updated);
-    setProfile(updated);
-    toast.success(next ? 'Bedtime wind-down reminder enabled' : 'Wind-down reminder off');
   };
 
   const handleEnableAlerts = async () => {
@@ -170,13 +155,24 @@ export default function RemindersPage() {
     const state = await getKoraNotificationPermissionState();
     setPermState(state);
     if (ok) {
-      if (profile) {
-        await scheduleSmartWaterReminders(profile);
-        await scheduleSleepWindDown(profile);
+      for (const a of alarms) {
+        if (a.enabled !== false) await scheduleAlarmWithResult(a);
       }
-      toast.success('Notifications enabled');
+      toast.success('Alerts enabled');
     } else {
       toast.error('Please allow notifications in your phone settings.');
+    }
+    setExactState(await getExactAlarmSettingState());
+  };
+
+  const handleAllowExact = async () => {
+    const res = await requestExactAlarmPermission();
+    setExactState(res);
+    if (res === 'granted') {
+      for (const a of alarms) {
+        if (a.enabled !== false) await scheduleAlarmWithResult(a);
+      }
+      toast.success('Exact alarms allowed');
     }
   };
 
@@ -193,7 +189,7 @@ export default function RemindersPage() {
             <ArrowLeft className="w-4 h-4" />
           </button>
           <div>
-            <h1 className="font-display font-bold text-xl text-[#1D393B]">Reminders &amp; Alarms</h1>
+            <h1 className="font-display font-bold text-xl text-[#1D393B]">Alarms</h1>
             <p className="text-xs text-[#4C7072]">Rings at or before scheduled time</p>
           </div>
         </div>
@@ -213,17 +209,35 @@ export default function RemindersPage() {
       </header>
 
       <main className="px-4 pt-4 space-y-4">
-        {/* New Reminder Form — Minimal, Clean Fields */}
-        <form onSubmit={handleAddReminder} className="bg-white border border-[#CFE0E0] rounded-3xl p-4 space-y-3" data-gsap="card">
+        {Capacitor.isNativePlatform() && exactState === 'denied' && (
+          <button
+            type="button"
+            onClick={handleAllowExact}
+            className="w-full bg-[#FFF4E5] border border-[#ECCEA3] rounded-2xl px-4 py-3 flex items-center justify-between gap-3 text-left"
+            data-gsap="card"
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <ShieldAlert className="w-4 h-4 text-[#A9621C] shrink-0" />
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-[#7A440E]">Allow exact alarms</p>
+                <p className="text-[11px] text-[#9A6329]">Needed so alarms ring on time even in sleep mode.</p>
+              </div>
+            </div>
+            <span className="px-2.5 py-1 rounded-full bg-[#A9621C] text-white text-[10px] font-bold shrink-0">Allow</span>
+          </button>
+        )}
+
+        {/* New Alarm Form */}
+        <form onSubmit={handleAddAlarm} className="bg-white border border-[#CFE0E0] rounded-3xl p-4 space-y-3" data-gsap="card">
           <div className="flex items-center gap-2">
             <Bell className="w-4 h-4 text-[#2A585A]" />
-            <h2 className="text-sm font-bold text-[#1D393B]">New Reminder</h2>
+            <h2 className="text-sm font-bold text-[#1D393B]">New Alarm</h2>
           </div>
 
           <input
             value={title}
             onChange={(e) => setTitle(e.target.value)}
-            placeholder="What should I remind you about?"
+            placeholder="Alarm label (e.g. Gym, Call Mom)"
             className="w-full rounded-xl bg-[#F2F7F7] border border-[#CFE0E0] px-3.5 py-2.5 text-sm text-[#1D393B] outline-none"
           />
 
@@ -310,82 +324,21 @@ export default function RemindersPage() {
             type="submit"
             className="w-full py-2.5 rounded-2xl bg-[#2A585A] text-white text-xs font-bold flex items-center justify-center gap-1.5 active:scale-[0.98]"
           >
-            <Plus className="w-4 h-4" /> Set Alarm Reminder
+            <Plus className="w-4 h-4" /> Set Alarm
           </button>
         </form>
 
-        {/* Smart Water Reminders */}
-        {profile && (
-          <div className="bg-white border border-[#CFE0E0] rounded-3xl p-4 space-y-3" data-gsap="card">
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-[#E5F0F0] flex items-center justify-center text-[#2A585A]">
-                  <Droplets className="w-4 h-4" />
-                </div>
-                <div>
-                  <h3 className="text-sm font-bold text-[#1D393B]">Automatic Quick Check-Ins</h3>
-                  <p className="text-[11px] text-[#4C7072]">
-                    Action buttons for water, mood, steps &amp; sleep between {profile.wakeTime || '07:00'}–{profile.sleepTime || '23:00'}
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={handleWaterToggle}
-                className={`w-11 h-6 rounded-full p-0.5 transition-colors ${profile.waterRemindersEnabled ? 'bg-[#2A585A]' : 'bg-[#C4D4D4]'}`}
-                aria-label="Toggle water reminders"
-              >
-                <div className={`w-5 h-5 rounded-full bg-white transition-transform ${profile.waterRemindersEnabled ? 'translate-x-5' : ''}`} />
-              </button>
-            </div>
-            <div className="flex gap-2">
-              {[1, 2, 3].map((hrs) => (
-                <button
-                  key={hrs}
-                  type="button"
-                  onClick={() => handleWaterInterval(hrs)}
-                  className={`flex-1 py-2 rounded-xl text-xs font-bold border ${
-                    (profile.waterIntervalHours || 2) === hrs
-                      ? 'bg-[#2A585A] border-[#2A585A] text-white'
-                      : 'bg-[#F2F7F7] border-[#CFE0E0] text-[#2A585A]'
-                  }`}
-                >
-                  Every {hrs}h
-                </button>
-              ))}
-            </div>
-
-            <div className="pt-2 border-t border-[#E4EEEE] flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Moon className="w-4 h-4 text-[#2A585A]" />
-                <div>
-                  <p className="text-xs font-bold text-[#1D393B]">Sleep Wind-Down Alert</p>
-                  <p className="text-[11px] text-[#4C7072]">30 min before {profile.sleepTime || '23:00'}</p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={handleSleepToggle}
-                className={`w-11 h-6 rounded-full p-0.5 transition-colors ${profile.sleepWindDownReminder ? 'bg-[#2A585A]' : 'bg-[#C4D4D4]'}`}
-                aria-label="Toggle sleep wind-down reminder"
-              >
-                <div className={`w-5 h-5 rounded-full bg-white transition-transform ${profile.sleepWindDownReminder ? 'translate-x-5' : ''}`} />
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* Saved Reminders List */}
+        {/* Saved Alarms List */}
         <div className="space-y-2.5" data-gsap="card">
           <h3 className="text-xs font-bold uppercase tracking-wider text-[#4C7072] px-1">
-            Your Reminders ({reminders.length})
+            Your Alarms ({alarms.length})
           </h3>
-          {reminders.length === 0 ? (
+          {alarms.length === 0 ? (
             <div className="bg-white border border-[#CFE0E0] rounded-2xl p-5 text-center text-xs text-[#4C7072]">
-              No reminders set yet. Add your first one above.
+              No alarms set yet. Add your first one above.
             </div>
           ) : (
-            reminders.map((rem) => {
+            alarms.map((rem) => {
               const on = rem.enabled !== false;
               return (
                 <div key={rem.id} className="bg-white border border-[#CFE0E0] rounded-2xl p-3.5 flex items-center justify-between gap-3">
@@ -409,17 +362,17 @@ export default function RemindersPage() {
                   <div className="flex items-center gap-2 shrink-0">
                     <button
                       type="button"
-                      onClick={() => toggleReminder(rem)}
+                      onClick={() => toggleAlarm(rem)}
                       className={`w-10 h-5 rounded-full p-0.5 transition-colors ${on ? 'bg-[#2A585A]' : 'bg-[#C4D4D4]'}`}
-                      aria-label="Toggle reminder"
+                      aria-label="Toggle alarm"
                     >
                       <div className={`w-4 h-4 rounded-full bg-white transition-transform ${on ? 'translate-x-5' : ''}`} />
                     </button>
                     <button
                       type="button"
-                      onClick={() => deleteReminder(rem)}
+                      onClick={() => deleteAlarm(rem)}
                       className="p-1.5 text-[#7A9496] hover:text-[#8B3A3A]"
-                      aria-label="Delete reminder"
+                      aria-label="Delete alarm"
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>

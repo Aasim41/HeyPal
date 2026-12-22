@@ -51,7 +51,9 @@ import {
   toLocalDateStr,
   WORKOUT_CATALOG,
 } from '@/lib/koraStore';
-import { cancelNotificationById, makeNumericId, scheduleMedicineReminder } from '@/lib/koraNotifications';
+import { cancelNotificationById, makeNumericId, scheduleMedicineWithResult } from '@/lib/koraNotifications';
+import { getStepSensorPermission, requestStepSensorPermission, syncPhoneStepsToHealthLog } from '@/lib/nativeStepCounter';
+import { subscribeDataUpdated } from '@/lib/dataEvents';
 import { appNavigate } from '@/lib/utils';
 import toast from 'react-hot-toast';
 
@@ -75,6 +77,7 @@ export function HealthPanel() {
   const [workouts, setWorkouts] = useState<DBWorkout[]>([]);
   const [meds, setMeds] = useState<DBMedicine[]>([]);
   const [drawer, setDrawer] = useState<DrawerType>(null);
+  const [stepPerm, setStepPerm] = useState<'granted' | 'denied' | 'prompt' | 'unavailable'>('unavailable');
 
   const [stepsInput, setStepsInput] = useState('');
   const [sleepInput, setSleepInput] = useState('');
@@ -115,6 +118,15 @@ export function HealthPanel() {
 
   useEffect(() => {
     load();
+    getStepSensorPermission().then((perm) => {
+      setStepPerm(perm);
+      if (perm === 'granted') {
+        syncPhoneStepsToHealthLog().catch(() => {});
+      }
+    }).catch(() => {});
+    return subscribeDataUpdated((kind) => {
+      if (kind === 'all' || kind === 'health' || kind === 'medicines') load();
+    });
   }, [load]);
 
   const latestLoggedWeight = todayLog?.weightKg || recentLogs.find((l) => l.weightKg && l.weightKg >= 20)?.weightKg;
@@ -230,10 +242,16 @@ export function HealthPanel() {
       created_at: nowISO(),
     };
     await db.medicines.put(med);
-    await scheduleMedicineReminder(med);
+    const res = await scheduleMedicineWithResult(med);
     setMedName('');
     setMedDose('');
-    toast.success('Medicine saved with daily reminder');
+    if (!res.scheduled && res.reason === 'permission_denied') {
+      toast.error('Medicine saved. Allow notifications in phone settings for alerts.');
+    } else if (!res.scheduled && res.reason === 'error') {
+      toast.error('Medicine saved, but could not schedule alert.');
+    } else {
+      toast.success('Medicine saved with daily alarm');
+    }
     setDrawer(null);
     load();
   };
@@ -521,6 +539,41 @@ export function HealthPanel() {
 
             {drawer === 'steps' && (
               <div className="space-y-3">
+                {stepPerm !== 'unavailable' && stepPerm !== 'granted' && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const ok = await requestStepSensorPermission();
+                      setStepPerm(ok ? 'granted' : 'denied');
+                      if (ok) {
+                        const res = await syncPhoneStepsToHealthLog();
+                        toast.success(res.steps > 0 ? `Synced ${res.steps.toLocaleString()} phone steps` : 'Automatic step tracking enabled');
+                        load();
+                      } else {
+                        toast.error('Allow physical activity permission in phone settings.');
+                      }
+                    }}
+                    className="w-full py-2.5 px-3 rounded-xl bg-[#EEF7F5] border border-[#1D7A5F] text-xs font-bold text-[#1D7A5F] flex items-center justify-center gap-1.5"
+                  >
+                    <Footprints className="w-3.5 h-3.5" /> Enable Automatic Phone Steps
+                  </button>
+                )}
+                {stepPerm === 'granted' && (
+                  <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-[#E8F5F0] border border-[#C2DFD5] text-[11px] font-semibold text-[#1D7A5F]">
+                    <span>Synced with phone step sensor</span>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const res = await syncPhoneStepsToHealthLog();
+                        toast.success(`Steps: ${res.steps.toLocaleString()}`);
+                        load();
+                      }}
+                      className="font-bold underline"
+                    >
+                      Refresh
+                    </button>
+                  </div>
+                )}
                 <div className="flex gap-2">
                   {[500, 1000, 2500].map((amt) => (
                     <button key={amt} type="button" onClick={() => handleSaveSteps(amt)} className="flex-1 py-2.5 rounded-xl bg-[#E8F5F0] border border-[#C2DFD5] text-xs font-bold text-[#1D7A5F]">+{amt}</button>

@@ -27,7 +27,7 @@ import {
   type PersonalizedPlan,
 } from '@/lib/koraStore';
 import { db, generateId, nowISO, todayISO, type FitnessGoal, type KoraPersona, type UserGender } from '@/lib/db';
-import { scheduleSleepWindDown, scheduleSmartWaterReminders } from '@/lib/koraNotifications';
+import { requestKoraNotificationPermission, scheduleStaggeredDailyFlow } from '@/lib/koraNotifications';
 import { appNavigate } from '@/lib/utils';
 import toast from 'react-hot-toast';
 
@@ -292,12 +292,10 @@ export default function OnboardingPage() {
         }
       }
 
-      if (dailyReminders) {
-        try {
-          await scheduleSmartWaterReminders(prof);
-          await scheduleSleepWindDown(prof);
-        } catch {}
-      }
+      try {
+        await requestKoraNotificationPermission();
+        await scheduleStaggeredDailyFlow(prof);
+      } catch {}
 
       window.setTimeout(() => {
         setBuildPct(100);

@@ -55,7 +55,7 @@ export default function LifeHubPage() {
           <h1 className="font-display font-bold text-2xl">Life</h1>
           <p className="text-xs text-[#8A6D57]">Curated from your goals</p>
         </div>
-        <button type="button" onClick={() => appNavigate('/life/reminders/')} className="w-10 h-10 rounded-2xl bg-[#E8F5F7] border border-[#C6E2E7] text-[#1E7585] flex items-center justify-center active:scale-95" aria-label="Reminders">
+        <button type="button" onClick={() => appNavigate('/life/reminders/')} className="w-10 h-10 rounded-2xl bg-[#E8F5F7] border border-[#C6E2E7] text-[#1E7585] flex items-center justify-center active:scale-95" aria-label="Alarms">
           <Bell className="w-4 h-4" />
         </button>
       </header>

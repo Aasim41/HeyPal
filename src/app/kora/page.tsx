@@ -51,6 +51,7 @@ import {
   type KoraMoodState,
 } from '@/lib/db';
 import { getProactiveFollowUp } from '@/lib/koraCompanionEngine';
+import { subscribeDataUpdated } from '@/lib/dataEvents';
 import { appNavigate } from '@/lib/utils';
 import toast from 'react-hot-toast';
 
@@ -154,6 +155,9 @@ export default function KoraHomePage() {
 
   useEffect(() => {
     loadAll();
+    return subscribeDataUpdated(() => {
+      loadAll();
+    });
   }, [loadAll]);
 
   const handleCompanionTap = async () => {

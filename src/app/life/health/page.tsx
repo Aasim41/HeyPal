@@ -21,7 +21,7 @@ export default function HealthPage() {
             <p className="text-xs text-[#456B5E]">Vitals, targets &amp; medicines</p>
           </div>
         </div>
-        <button type="button" onClick={() => appNavigate('/life/reminders/')} className="w-9 h-9 rounded-full bg-white border border-[#C6E2E7] flex items-center justify-center text-[#1E7585] active:scale-95" aria-label="Water and health reminders">
+        <button type="button" onClick={() => appNavigate('/life/reminders/')} className="w-9 h-9 rounded-full bg-white border border-[#C6E2E7] flex items-center justify-center text-[#1E7585] active:scale-95" aria-label="Alarms">
           <Bell className="w-4 h-4" />
         </button>
       </header>
