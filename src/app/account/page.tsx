@@ -37,9 +37,7 @@ import {
 import {
   getKoraNotificationPermissionState,
   requestKoraNotificationPermission,
-  scheduleAutoDailyCheckIns,
-  scheduleSleepWindDown,
-  scheduleSmartWaterReminders,
+  scheduleStaggeredDailyFlow,
 } from '@/lib/koraNotifications';
 import { downloadMonthlyPdfReport } from '@/lib/koraPdfReport';
 import {
@@ -182,9 +180,7 @@ export default function AccountPage() {
         cycleLengthDays: Math.max(20, Math.min(45, Number(form.cycleLengthDays) || 28)),
         restDays: form.restDays || [0],
       });
-      await scheduleSmartWaterReminders(updated);
-      await scheduleAutoDailyCheckIns(updated);
-      await scheduleSleepWindDown(updated);
+      await scheduleStaggeredDailyFlow(updated);
       setForm(updated);
       toast.success('Settings saved');
     } catch {
@@ -198,9 +194,7 @@ export default function AccountPage() {
     const ok = await requestKoraNotificationPermission();
     setPermState(await getKoraNotificationPermissionState());
     if (ok && form) {
-      await scheduleSmartWaterReminders(form);
-      await scheduleAutoDailyCheckIns(form);
-      await scheduleSleepWindDown(form);
+      await scheduleStaggeredDailyFlow(form);
       toast.success('Alerts & quick actions enabled');
     } else if (!ok) {
       toast.error('Allow notifications in phone settings.');
