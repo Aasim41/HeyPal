@@ -421,7 +421,7 @@ export default function KoraHomePage() {
 
           {goals.includes('money') && (
             <div
-              onClick={() => appNavigate('/')}
+              onClick={() => appNavigate('/money/')}
               role="button"
               tabIndex={0}
               className="bg-[#F1F7F3] border border-[#CFE3D6] rounded-3xl p-3.5 space-y-2.5 cursor-pointer active:scale-[0.98]"

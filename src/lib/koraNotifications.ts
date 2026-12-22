@@ -479,8 +479,49 @@ export async function scheduleStaggeredDailyFlow(profile: DBKoraProfile): Promis
   const rawSleep = toMinutes(profile.sleepTime, '23:00');
   const span = rawSleep > wakeMin ? rawSleep - wakeMin : 1440 - wakeMin + rawSleep;
   const waterGoalText = formatLitres(profile.waterGoalMl || 2500);
+  const stepGoal = profile.stepGoal || 8000;
   const roleCopy = getRoleFocusLine(profile);
   const goals = profile.primaryGoals || ['money', 'health', 'focus', 'wellness'];
+  const today = todayISO();
+
+  // Pull today's live metrics so the end-of-day summary notification shows real numbers
+  const [healthLog, allTasks, allHabits, todayMoods, todayTxs] = await Promise.all([
+    db.healthLogs.get(`health_${today}`).catch(() => undefined),
+    db.tasks.toArray().catch(() => []),
+    db.habits.toArray().catch(() => []),
+    db.moodEntries.where('date').equals(today).toArray().catch(() => []),
+    db.transactions.where('date').equals(today).toArray().catch(() => []),
+  ]);
+
+  const waterNow = formatLitres(healthLog?.waterMl || 0);
+  const stepsNow = (healthLog?.steps || 0).toLocaleString();
+  const sleepNow = healthLog?.sleepHours ? `${healthLog.sleepHours}h` : `${profile.sleepGoalHours || 8}h`;
+  const tasksDone = allTasks.filter((t) => t.completed).length;
+  const tasksTotal = allTasks.length;
+  const habitsDone = allHabits.filter((h) => h.completedDates?.includes(today)).length;
+  const habitsTotal = allHabits.length;
+  const spentToday = Math.round(
+    todayTxs
+      .filter((t) => t.status !== 'cancelled' && t.type !== 'credit')
+      .reduce((s, t) => s + (t.amount_paise ? Math.abs(t.amount_paise) / 100 : Math.abs(Number(t.amount || 0))), 0)
+  );
+  const latestMood = todayMoods.sort((a, b) => (b.created_at || '').localeCompare(a.created_at || ''))[0];
+  const moodText = latestMood
+    ? latestMood.score >= 5 ? 'Great' : latestMood.score === 4 ? 'Good' : latestMood.score === 3 ? 'Okay' : 'Low'
+    : 'Not logged';
+  const curSym =
+    profile.currency === 'USD' ? '$' : profile.currency === 'EUR' ? '€' : profile.currency === 'GBP' ? '£' : profile.currency === 'AED' ? 'AED ' : '₹';
+
+  const summaryCompact = `Water ${waterNow} • Steps ${stepsNow} • Spent ${curSym}${spentToday.toLocaleString()}`;
+  const summaryFull = [
+    `Water: ${waterNow} / ${waterGoalText}`,
+    `Steps: ${stepsNow} / ${stepGoal.toLocaleString()} (auto)`,
+    `Sleep: ${sleepNow} (auto)`,
+    `Spent today: ${curSym}${spentToday.toLocaleString()}`,
+    `Tasks: ${tasksDone}/${tasksTotal} • Habits: ${habitsDone}/${habitsTotal}`,
+    `Mood: ${moodText}`,
+    `Bedtime: ${profile.sleepTime || '23:00'} — rest well, ${firstName}.`,
+  ].join('\n');
 
   // Keep background notifications >= 30 min clear of user alarms and medicines
   const occupied: number[] = [];
@@ -510,6 +551,7 @@ export async function scheduleStaggeredDailyFlow(profile: DBKoraProfile): Promis
     offsetMin: number;
     title: string;
     body: string;
+    largeBody?: string;
     actionTypeId?: string;
     enabled: boolean;
   }
@@ -581,8 +623,9 @@ export async function scheduleStaggeredDailyFlow(profile: DBKoraProfile): Promis
     },
     {
       offsetMin: Math.max(15, span - 20),
-      title: `Time to wind down, ${firstName}`,
-      body: `Bedtime is ${profile.sleepTime || '23:00'}. Rest well tonight.`,
+      title: `Today's Summary, ${firstName}`,
+      body: summaryCompact,
+      largeBody: summaryFull,
       enabled: true,
     },
   ];
@@ -602,6 +645,7 @@ export async function scheduleStaggeredDailyFlow(profile: DBKoraProfile): Promis
               id: STAGGERED_BASE_ID + idx,
               title: slot.title,
               body: slot.body,
+              ...(slot.largeBody ? { largeBody: slot.largeBody, summaryText: 'Daily Summary' } : {}),
               channelId: AUTO_LOG_CHANNEL_ID,
               actionTypeId: slot.actionTypeId,
               schedule: { on: fromMinutes(finalMin), repeats: true, allowWhileIdle: true },

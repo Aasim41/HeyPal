@@ -6,7 +6,7 @@ import { appNavigate } from '@/lib/utils';
 
 // Strictly Home (Overview) and Expenses History for Money tab
 const MONEY_LINKS = [
-  { label: 'Overview', path: '/', href: '/' },
+  { label: 'Overview', path: '/money', href: '/money/' },
   { label: 'Expenses', path: '/transactions', href: '/transactions/' },
 ];
 
@@ -19,7 +19,7 @@ export function KoraMoneyNav() {
     <div className="sticky top-0 z-30 bg-[#E5F1EA] border-b border-[#C5DEC9] safe-pt">
       <div className="grid grid-cols-2 gap-2 px-4 py-2" data-no-swipe>
         {MONEY_LINKS.map((item) => {
-          const active = item.path === '/' ? normalized === '/' : normalized.startsWith(item.path);
+          const active = normalized.startsWith(item.path);
           return (
             <button
               key={item.path}

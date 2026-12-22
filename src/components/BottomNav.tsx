@@ -15,7 +15,7 @@ const ManualEntryForm = dynamic(
   { ssr: false }
 );
 
-const MONEY_PATHS = ['/', '/transactions', '/budget', '/bills', '/goals', '/splits', '/debts', '/analytics', '/upload'];
+const MONEY_PATHS = ['/money', '/transactions', '/budget', '/bills', '/goals', '/splits', '/debts', '/analytics', '/upload'];
 
 export function BottomNav() {
   const pathname = usePathname() || '/';
@@ -73,7 +73,7 @@ export function BottomNav() {
     // Money is an automatic built-in feature of HeyPal (not an optional habit)
     return [
       { id: 'home', name: 'Home', href: '/kora/', icon: Home, activeColor: '#7A543B' },
-      { id: 'money', name: 'Money', href: '/', icon: Wallet, activeColor: '#2A6B4F' },
+      { id: 'money', name: 'Money', href: '/money/', icon: Wallet, activeColor: '#2A6B4F' },
       { id: 'life', name: 'Life', href: '/life/', icon: LayoutGrid, activeColor: '#7A543B' },
       { id: 'grow', name: 'Grow', href: '/play/', icon: Award, activeColor: '#7A543B' },
     ];
@@ -81,7 +81,7 @@ export function BottomNav() {
 
   const cleanPath = pathname.replace(/^\/+/, '').replace(/\/+$/, '').replace(/(^|\/)index\.html$/, '');
   const normalizedPath = cleanPath ? `/${cleanPath}` : '/';
-  const isMoneyRoute = normalizedPath === '/' || MONEY_PATHS.some((p) => p !== '/' && normalizedPath.startsWith(p));
+  const isMoneyRoute = MONEY_PATHS.some((p) => normalizedPath.startsWith(p));
 
   useEffect(() => {
     if (typeof document === 'undefined') return;
@@ -91,7 +91,7 @@ export function BottomNav() {
   }, [isMoneyRoute]);
 
   let activeId = 'home';
-  if (normalizedPath.startsWith('/kora') || normalizedPath.startsWith('/account') || normalizedPath.startsWith('/chat')) activeId = 'home';
+  if (normalizedPath === '/' || normalizedPath.startsWith('/kora') || normalizedPath.startsWith('/account') || normalizedPath.startsWith('/chat')) activeId = 'home';
   else if (isMoneyRoute) activeId = 'money';
   else if (normalizedPath.startsWith('/life')) activeId = 'life';
   else if (normalizedPath.startsWith('/play')) activeId = 'grow';

@@ -277,7 +277,7 @@ export async function generateCompanionReply(
           mood: 'happy',
           crisisFlag: false,
           actionSummary: `Logged ${snap.currency}${amount} • ${category}`,
-          actionLinks: [{ label: 'Open Money', href: '/', accent: '#2A6B4F' }],
+          actionLinks: [{ label: 'Open Money', href: '/money/', accent: '#2A6B4F' }],
         };
       } catch {}
     }
@@ -711,7 +711,7 @@ export async function generateCompanionReply(
       mood: 'happy',
       crisisFlag: false,
       savedMemory,
-      actionLinks: [{ label: 'Open Money', href: '/', accent: '#2A6B4F' }],
+      actionLinks: [{ label: 'Open Money', href: '/money/', accent: '#2A6B4F' }],
     };
   }
 

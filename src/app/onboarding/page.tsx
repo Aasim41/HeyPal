@@ -8,7 +8,6 @@ import {
   Check,
   Wallet,
   HeartPulse,
-  Target,
   Smile,
   Briefcase,
   Calendar,
@@ -27,7 +26,7 @@ import {
   type PersonalizedPlan,
 } from '@/lib/koraStore';
 import { db, generateId, nowISO, todayISO, type FitnessGoal, type KoraPersona, type UserGender } from '@/lib/db';
-import { requestKoraNotificationPermission, scheduleStaggeredDailyFlow } from '@/lib/koraNotifications';
+import { requestAllOnboardingPermissions } from '@/lib/onboardingPermissions';
 import { appNavigate } from '@/lib/utils';
 import toast from 'react-hot-toast';
 
@@ -38,7 +37,6 @@ type StepId = 'welcome' | 'about' | 'goals' | 'role' | 'money' | 'health' | 'rou
 
 const GOAL_OPTIONS: Array<{ id: GoalId; title: string; icon: typeof Wallet; accent: string; soft: string }> = [
   { id: 'health', title: 'Health', icon: HeartPulse, accent: '#1D7A5F', soft: '#E5F2EC' },
-  { id: 'focus', title: 'Focus & Tasks', icon: Target, accent: '#B56338', soft: '#F5EAE2' },
   { id: 'wellness', title: 'Mood & Journal', icon: Smile, accent: '#6B518A', soft: '#EEEAF3' },
 ];
 
@@ -77,7 +75,7 @@ export default function OnboardingPage() {
   const [age, setAge] = useState('');
   const [gender, setGender] = useState<UserGender | ''>('');
   const [occupation, setOccupation] = useState<OccupationId>('student');
-  const [primaryGoals, setPrimaryGoals] = useState<GoalId[]>(['money', 'health', 'focus', 'wellness']);
+  const [primaryGoals, setPrimaryGoals] = useState<GoalId[]>(['money', 'health', 'wellness']);
 
   const [roleFocusLabel, setRoleFocusLabel] = useState('');
   const [dailyTargetHours, setDailyTargetHours] = useState('4');
@@ -126,7 +124,6 @@ export default function OnboardingPage() {
     if (occupation === 'freelancer') h.push('Track billable hours');
     if (occupation === 'business') h.push('Daily priority check');
     if (primaryGoals.includes('health')) h.push('Hit water goal', 'Daily walk');
-    if (primaryGoals.includes('focus')) h.push('1 focus session');
     if (primaryGoals.includes('wellness')) h.push('Mood check-in');
     return Array.from(new Set(h));
   }, [occupation, primaryGoals]);
@@ -149,7 +146,7 @@ export default function OnboardingPage() {
       if (p.workStartTime) setWorkStartTime(p.workStartTime);
       if (p.workEndTime) setWorkEndTime(p.workEndTime);
       if (p.invoiceReminderDay) setInvoiceReminderDay(String(p.invoiceReminderDay));
-      if (p.primaryGoals?.length) setPrimaryGoals(p.primaryGoals);
+      if (p.primaryGoals?.length) setPrimaryGoals(p.primaryGoals.filter((g) => g !== 'focus'));
       if (p.currency) setCurrency(p.currency);
       if (p.monthlyBudget) setMonthlyBudget(String(p.monthlyBudget));
       if (p.heightCm) {
@@ -266,7 +263,7 @@ export default function OnboardingPage() {
         waistCm: gender === 'male' && waistCm ? parseFloat(waistCm) : undefined,
         lastPeriodStartDate: gender === 'female' && periodTrackerEnabled ? lastPeriodStartDate : undefined,
         cycleLengthDays: parseInt(cycleLengthDays, 10) || 28,
-        primaryGoals: Array.from(new Set([...primaryGoals, 'money' as GoalId])),
+        primaryGoals: Array.from(new Set([...primaryGoals.filter((g) => g !== 'focus'), 'money' as GoalId])),
         currency,
         monthlyBudget: parseFloat(monthlyBudget) || 0,
         heightCm: hCm,
@@ -292,10 +289,7 @@ export default function OnboardingPage() {
         }
       }
 
-      try {
-        await requestKoraNotificationPermission();
-        await scheduleStaggeredDailyFlow(prof);
-      } catch {}
+      await requestAllOnboardingPermissions(prof);
 
       window.setTimeout(() => {
         setBuildPct(100);
@@ -384,7 +378,7 @@ export default function OnboardingPage() {
               One calm space for your day.
             </h1>
             <p className="text-sm text-[#7A6150] leading-relaxed max-w-xs">
-              An AI companion for money, health, focus, and mood — tailored once to your age, gender, and role. Private on your device. Not a human or therapist.
+              An AI companion for money, health, and mood — tailored once to your age, gender, and role. Private on your device. Not a human or therapist.
             </p>
           </div>
         )}
@@ -597,13 +591,6 @@ export default function OnboardingPage() {
             <h2 className="font-display font-bold text-2xl">Your daily rhythm.</h2>
             <div className="relative pl-5 space-y-4 border-l-2 border-[#DFCFC0]">
               <div><ClockTimePicker label="Wake up" value={wakeTime} onChange={setWakeTime} accentColor="#7A543B" /></div>
-              {primaryGoals.includes('focus') && (
-                <div className="flex gap-2">
-                  {[15, 25, 50].map((m) => (
-                    <button key={m} type="button" onClick={() => setDefaultFocusMin(m)} className={`flex-1 py-2 rounded-xl text-xs font-bold border ${defaultFocusMin === m ? 'bg-[#9B5E3F] border-[#9B5E3F] text-white' : 'bg-white border-[#E3D4C5] text-[#6B4D38]'}`}>{m}m focus</button>
-                  ))}
-                </div>
-              )}
               <div><ClockTimePicker label="Sleep" value={sleepTime} onChange={setSleepTime} accentColor="#7A543B" /></div>
             </div>
             <div className="flex flex-wrap gap-2">
