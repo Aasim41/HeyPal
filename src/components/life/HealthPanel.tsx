@@ -39,6 +39,7 @@ import {
 } from '@/lib/db';
 import {
   addWater,
+  autoRecordTodaySleep,
   awardXp,
   computePersonalizedPlan,
   ensureKoraProfile,
@@ -57,7 +58,7 @@ import { subscribeDataUpdated } from '@/lib/dataEvents';
 import { appNavigate } from '@/lib/utils';
 import toast from 'react-hot-toast';
 
-type DrawerType = null | 'water' | 'steps' | 'sleep' | 'move' | 'vitals' | 'medicine';
+type DrawerType = null | 'water' | 'move' | 'vitals' | 'medicine';
 
 const WORKOUT_ICON: Record<WorkoutType, typeof Dumbbell> = {
   walking: Footprints,
@@ -79,9 +80,6 @@ export function HealthPanel() {
   const [drawer, setDrawer] = useState<DrawerType>(null);
   const [stepPerm, setStepPerm] = useState<'granted' | 'denied' | 'prompt' | 'unavailable'>('unavailable');
 
-  const [stepsInput, setStepsInput] = useState('');
-  const [sleepInput, setSleepInput] = useState('');
-  const [sleepQuality, setSleepQuality] = useState(4);
   const [weightInput, setWeightInput] = useState('');
   const [hrInput, setHrInput] = useState('');
 
@@ -98,8 +96,9 @@ export function HealthPanel() {
   const [medLowAt, setMedLowAt] = useState('5');
 
   const load = useCallback(async () => {
-    const [p, cur, logs, ws, medList] = await Promise.all([
-      ensureKoraProfile(),
+    const p = await ensureKoraProfile();
+    await autoRecordTodaySleep(p);
+    const [cur, logs, ws, medList] = await Promise.all([
       getTodayHealthLog(),
       db.healthLogs.orderBy('date').reverse().limit(7).toArray().catch(() => []),
       db.workouts.orderBy('created_at').reverse().limit(15).toArray().catch(() => []),
@@ -110,8 +109,6 @@ export function HealthPanel() {
     setRecentLogs(logs);
     setWorkouts(ws);
     setMeds(medList);
-    if (cur.sleepHours) setSleepInput(String(cur.sleepHours));
-    if (cur.sleepQuality) setSleepQuality(cur.sleepQuality);
     if (cur.weightKg) setWeightInput(String(cur.weightKg));
     if (cur.restingHr) setHrInput(String(cur.restingHr));
   }, []);
@@ -170,29 +167,6 @@ export function HealthPanel() {
     const next = await addWater(delta);
     setTodayLog(next);
     if (delta > 0) toast.success(`Added ${formatLitres(delta)} water`);
-  };
-
-  const handleSaveSteps = async (addAmount?: number) => {
-    const val = addAmount !== undefined ? Math.max(0, (todayLog?.steps || 0) + addAmount) : parseInt(stepsInput, 10);
-    if (!Number.isFinite(val) || val < 0) return;
-    await saveHealthLog({ steps: val });
-    setStepsInput('');
-    await awardXp(6, 1);
-    toast.success(`Steps: ${val.toLocaleString()}`);
-    load();
-  };
-
-  const handleSaveSleep = async () => {
-    const hrs = parseFloat(sleepInput);
-    if (!Number.isFinite(hrs) || hrs <= 0 || hrs > 20) {
-      toast.error('Enter hours between 0.5 and 20.');
-      return;
-    }
-    await saveHealthLog({ sleepHours: hrs, sleepQuality });
-    await awardXp(10, 2);
-    toast.success(`Saved ${hrs} hrs sleep`);
-    setDrawer(null);
-    load();
   };
 
   const handleAddWorkout = async (e: React.FormEvent) => {
@@ -329,27 +303,46 @@ export function HealthPanel() {
           </div>
         </button>
 
-        <button type="button" onClick={() => setDrawer('steps')} className="bg-white border border-[#C7E3DB] rounded-3xl p-4 text-left space-y-2.5 active:scale-[0.98] transition-transform">
+        {/* Automatic Steps Result Card (no manual input) */}
+        <div
+          onClick={
+            stepPerm !== 'unavailable' && stepPerm !== 'granted'
+              ? async () => {
+                  const ok = await requestStepSensorPermission();
+                  setStepPerm(ok ? 'granted' : 'denied');
+                  if (ok) {
+                    const res = await syncPhoneStepsToHealthLog();
+                    toast.success(res.steps > 0 ? `Synced ${res.steps.toLocaleString()} steps` : 'Auto steps enabled');
+                    load();
+                  }
+                }
+              : undefined
+          }
+          className={`bg-white border border-[#C7E3DB] rounded-3xl p-4 text-left space-y-2.5 ${stepPerm !== 'unavailable' && stepPerm !== 'granted' ? 'cursor-pointer active:scale-[0.98]' : ''}`}
+        >
           <div className="flex items-center justify-between">
             <div className="w-9 h-9 rounded-xl bg-[#E8F5F0] text-[#1D7A5F] flex items-center justify-center"><Footprints className="w-4 h-4" /></div>
-            <span className="text-xs font-bold text-[#1D7A5F]">{stepPct}%</span>
+            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#E8F5F0] text-[#1D7A5F]">
+              {stepPerm !== 'unavailable' && stepPerm !== 'granted' ? 'Tap to allow' : `${stepPct}%`}
+            </span>
           </div>
           <div>
             <p className="font-display font-bold text-xl text-[#193A30]">{(todayLog?.steps || 0).toLocaleString()}</p>
-            <p className="text-[11px] text-[#456B5E]">of {stepGoal.toLocaleString()} steps</p>
+            <p className="text-[11px] text-[#456B5E]">of {stepGoal.toLocaleString()} • Auto</p>
           </div>
-        </button>
+        </div>
 
-        <button type="button" onClick={() => setDrawer('sleep')} className="bg-[#F5F2FA] border border-[#DCD2EB] rounded-3xl p-4 text-left space-y-2.5 active:scale-[0.98] transition-transform">
+        {/* Automatic Sleep Result Card (no manual input) */}
+        <div className="bg-[#F5F2FA] border border-[#DCD2EB] rounded-3xl p-4 text-left space-y-2.5">
           <div className="flex items-center justify-between">
             <div className="w-9 h-9 rounded-xl bg-white text-[#6B518A] flex items-center justify-center"><Moon className="w-4 h-4" /></div>
-            <span className="text-xs font-bold text-[#6B518A]">{sleepPct}%</span>
+            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-white text-[#6B518A]">{sleepPct}%</span>
           </div>
           <div>
-            <p className="font-display font-bold text-xl text-[#342645]">{todayLog?.sleepHours ? `${todayLog.sleepHours}h` : 'Log'}</p>
-            <p className="text-[11px] text-[#6B5A80]">Goal {sleepGoal} hrs sleep</p>
+            <p className="font-display font-bold text-xl text-[#342645]">{todayLog?.sleepHours ? `${todayLog.sleepHours}h` : '—'}</p>
+            <p className="text-[11px] text-[#6B5A80]">Goal {sleepGoal}h • Auto</p>
           </div>
-        </button>
+        </div>
 
         <button type="button" onClick={() => setDrawer('move')} className="bg-[#FDF3EC] border border-[#ECCEB9] rounded-3xl p-4 text-left space-y-2.5 active:scale-[0.98] transition-transform">
           <div className="flex items-center justify-between">
@@ -534,68 +527,6 @@ export function HealthPanel() {
                   <button type="button" onClick={() => handleWater(500)} className="py-3 rounded-xl bg-[#D1EAEF] border border-[#A5CFD7] text-xs font-bold text-[#155966]">+0.5L</button>
                   <button type="button" onClick={() => handleWater(1000)} className="py-3 rounded-xl bg-[#1E7585] text-xs font-bold text-white">+1 L</button>
                 </div>
-              </div>
-            )}
-
-            {drawer === 'steps' && (
-              <div className="space-y-3">
-                {stepPerm !== 'unavailable' && stepPerm !== 'granted' && (
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      const ok = await requestStepSensorPermission();
-                      setStepPerm(ok ? 'granted' : 'denied');
-                      if (ok) {
-                        const res = await syncPhoneStepsToHealthLog();
-                        toast.success(res.steps > 0 ? `Synced ${res.steps.toLocaleString()} phone steps` : 'Automatic step tracking enabled');
-                        load();
-                      } else {
-                        toast.error('Allow physical activity permission in phone settings.');
-                      }
-                    }}
-                    className="w-full py-2.5 px-3 rounded-xl bg-[#EEF7F5] border border-[#1D7A5F] text-xs font-bold text-[#1D7A5F] flex items-center justify-center gap-1.5"
-                  >
-                    <Footprints className="w-3.5 h-3.5" /> Enable Automatic Phone Steps
-                  </button>
-                )}
-                {stepPerm === 'granted' && (
-                  <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-[#E8F5F0] border border-[#C2DFD5] text-[11px] font-semibold text-[#1D7A5F]">
-                    <span>Synced with phone step sensor</span>
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        const res = await syncPhoneStepsToHealthLog();
-                        toast.success(`Steps: ${res.steps.toLocaleString()}`);
-                        load();
-                      }}
-                      className="font-bold underline"
-                    >
-                      Refresh
-                    </button>
-                  </div>
-                )}
-                <div className="flex gap-2">
-                  {[500, 1000, 2500].map((amt) => (
-                    <button key={amt} type="button" onClick={() => handleSaveSteps(amt)} className="flex-1 py-2.5 rounded-xl bg-[#E8F5F0] border border-[#C2DFD5] text-xs font-bold text-[#1D7A5F]">+{amt}</button>
-                  ))}
-                </div>
-                <div className="flex gap-2">
-                  <input type="number" value={stepsInput} onChange={(e) => setStepsInput(e.target.value)} placeholder="Set exact steps" className="flex-1 rounded-xl bg-[#EEF7F5] border border-[#C7E3DB] px-3 py-2.5 text-sm outline-none" />
-                  <button type="button" onClick={() => handleSaveSteps()} className="px-4 rounded-xl bg-[#1D7A5F] text-white text-xs font-bold">Save</button>
-                </div>
-              </div>
-            )}
-
-            {drawer === 'sleep' && (
-              <div className="space-y-3">
-                <input type="number" step="0.5" value={sleepInput} onChange={(e) => setSleepInput(e.target.value)} placeholder="Hours slept (e.g. 7.5)" className="w-full rounded-xl bg-[#F5F2FA] border border-[#DCD2EB] px-3.5 py-2.5 text-sm outline-none" />
-                <div className="flex items-center gap-1.5">
-                  <span className="text-xs text-[#6B5A80] mr-1">Quality:</span>
-                  {[1, 2, 3, 4, 5].map((q) => (
-                    <button key={q} type="button" onClick={() => setSleepQuality(q)} className={`w-8 h-8 rounded-lg text-xs font-bold border ${sleepQuality === q ? 'bg-[#6B518A] border-[#6B518A] text-white' : 'bg-[#F5F2FA] border-[#DCD2EB] text-[#6B518A]'}`}>{q}</button>
-                  ))}
-                </div>
-                <button type="button" onClick={handleSaveSleep} className="w-full py-3 rounded-2xl bg-[#6B518A] text-white text-xs font-bold">Save Sleep</button>
               </div>
             )}
 

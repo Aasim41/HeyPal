@@ -4,7 +4,7 @@ import { useEffect, useRef } from 'react';
 import { App as CapApp } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
 import { LocalNotifications } from '@capacitor/local-notifications';
-import { ensureKoraProfile } from '@/lib/koraStore';
+import { autoRecordTodaySleep, ensureKoraProfile } from '@/lib/koraStore';
 import {
   checkDueWebReminders,
   ensureKoraNotificationChannel,
@@ -35,6 +35,9 @@ export function KoraNotificationBootstrap() {
       try {
         const profile = await ensureKoraProfile();
         if (!alive || !profile.onboardingCompleted) return;
+
+        // Automatically record today's sleep from schedule / evening activity (no prompt or input)
+        await autoRecordTodaySleep(profile);
 
         if (Capacitor.isNativePlatform()) {
           await ensureKoraNotificationChannel();

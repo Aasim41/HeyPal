@@ -12,8 +12,7 @@ import {
   type DBRecurringBill,
   type DBReminder,
 } from './db';
-import { createTransaction } from './api';
-import { addWater, awardXp, currencySymbol, formatLitres, saveHealthLog } from './koraStore';
+import { addWater, awardXp, formatLitres } from './koraStore';
 import { syncKoraWidgetSnapshot } from './koraWidgetBridge';
 import { emitDataUpdated } from './dataEvents';
 
@@ -24,7 +23,6 @@ export const AUTO_LOG_CHANNEL_ID = 'heypal_auto_logs_v2';
 const LEGACY_CHANNEL_IDS = ['heypal_alarms', 'heypal_auto_logs'];
 
 const STAGGERED_BASE_ID = 8100; // Reserves 8100..8129 for silent background personalized flow
-const BEDTIME_KEY = 'heypal_bedtime_iso';
 
 let actionTypesRegistered = false;
 let channelsReady = false;
@@ -92,14 +90,6 @@ export async function registerHeyPalActionTypes(): Promise<void> {
           ],
         },
         {
-          id: 'ACTION_EXPENSE',
-          actions: [
-            { id: 'exp_100', title: 'Spent 100' },
-            { id: 'exp_200', title: 'Spent 200' },
-            { id: 'exp_none', title: 'No spend' },
-          ],
-        },
-        {
           id: 'ACTION_MEDICINE',
           actions: [
             { id: 'med_taken', title: 'Taken' },
@@ -112,28 +102,6 @@ export async function registerHeyPalActionTypes(): Promise<void> {
             { id: 'mood_5', title: 'Great' },
             { id: 'mood_4', title: 'Good' },
             { id: 'mood_2', title: 'Low' },
-          ],
-        },
-        {
-          id: 'ACTION_STEPS',
-          actions: [
-            { id: 'steps_1000', title: '+1,000 Steps' },
-            { id: 'steps_done', title: 'On track' },
-          ],
-        },
-        {
-          id: 'ACTION_SLEEP_MORNING',
-          actions: [
-            { id: 'sleep_auto', title: 'Auto-log sleep' },
-            { id: 'sleep_7', title: '7 hrs' },
-            { id: 'sleep_8', title: '8 hrs' },
-          ],
-        },
-        {
-          id: 'ACTION_SLEEP_NIGHT',
-          actions: [
-            { id: 'sleep_start', title: 'Sleeping now' },
-            { id: 'night_done', title: 'Wrap up' },
           ],
         },
         {
@@ -165,30 +133,6 @@ export async function registerHeyPalActionTypes(): Promise<void> {
   }
 }
 
-function plannedSleepHours(profile?: DBKoraProfile | null): number {
-  const sleepMin = toMinutes(profile?.sleepTime, '23:00');
-  const wakeMin = toMinutes(profile?.wakeTime, '07:00');
-  const diff = wakeMin >= sleepMin ? wakeMin - sleepMin : 1440 - sleepMin + wakeMin;
-  const rounded = Math.round((diff / 60) * 2) / 2;
-  return Math.max(4, Math.min(12, rounded || profile?.sleepGoalHours || 8));
-}
-
-function computeAutoSleepHours(profile?: DBKoraProfile | null): number {
-  try {
-    const raw = typeof window !== 'undefined' ? window.localStorage.getItem(BEDTIME_KEY) : null;
-    if (raw) {
-      const started = new Date(raw).getTime();
-      if (Number.isFinite(started)) {
-        const hrs = (Date.now() - started) / 3600000;
-        if (hrs >= 2 && hrs <= 16) {
-          return Math.round(hrs * 2) / 2;
-        }
-      }
-    }
-  } catch {}
-  return plannedSleepHours(profile);
-}
-
 export async function handleLocalNotificationAction(event: ActionPerformed): Promise<string | null> {
   const actionId = event.actionId;
   const extra = (event.notification?.extra || {}) as Record<string, any>;
@@ -201,27 +145,6 @@ export async function handleLocalNotificationAction(event: ActionPerformed): Pro
       await syncKoraWidgetSnapshot();
       emitDataUpdated('health');
       return `Logged +${formatLitres(ml)} water (${formatLitres(next.waterMl)} today)`;
-    }
-
-    if (actionId === 'exp_100' || actionId === 'exp_200') {
-      const amt = actionId === 'exp_200' ? 200 : 100;
-      await createTransaction({
-        amount: amt,
-        merchant: 'Quick log',
-        category: 'Food & Dining',
-        type: 'debit',
-        date: today,
-        source: 'notification_action',
-      });
-      await syncKoraWidgetSnapshot();
-      emitDataUpdated('money');
-      return `Logged ${amt} expense`;
-    }
-
-    if (actionId === 'exp_none') {
-      await awardXp(4, 1);
-      emitDataUpdated('money');
-      return 'Great — no spend logged';
     }
 
     if (actionId === 'med_taken' && extra.medicineId) {
@@ -272,45 +195,6 @@ export async function handleLocalNotificationAction(event: ActionPerformed): Pro
       await awardXp(6, 1);
       emitDataUpdated('mood');
       return `Mood logged: ${tag}`;
-    }
-
-    if (actionId === 'steps_1000') {
-      const cur = await db.healthLogs.get(`health_${today}`);
-      await saveHealthLog({ steps: (cur?.steps || 0) + 1000 });
-      await awardXp(5, 1);
-      await syncKoraWidgetSnapshot();
-      emitDataUpdated('health');
-      return 'Added +1,000 steps';
-    }
-
-    if (actionId === 'steps_done') {
-      await awardXp(4, 1);
-      emitDataUpdated('health');
-      return 'Steps check-in noted';
-    }
-
-    if (actionId === 'sleep_start') {
-      try {
-        window.localStorage.setItem(BEDTIME_KEY, new Date().toISOString());
-      } catch {}
-      await awardXp(4, 1);
-      emitDataUpdated('health');
-      return 'Sleep timer started — tap in the morning to auto-log';
-    }
-
-    if (actionId === 'sleep_auto' || actionId === 'sleep_7' || actionId === 'sleep_8') {
-      const profile = await db.koraProfile.get('kora').catch(() => null);
-      const hrs = actionId === 'sleep_8' ? 8 : actionId === 'sleep_7' ? 7 : computeAutoSleepHours(profile);
-      await saveHealthLog({ sleepHours: hrs, sleepQuality: 4 });
-      if (actionId === 'sleep_auto') {
-        try {
-          window.localStorage.removeItem(BEDTIME_KEY);
-        } catch {}
-      }
-      await awardXp(8, 2);
-      await syncKoraWidgetSnapshot();
-      emitDataUpdated('health');
-      return `Auto-logged ${hrs} hrs sleep`;
     }
 
     if (actionId === 'morn_done' || actionId === 'night_done') {
@@ -594,16 +478,9 @@ export async function scheduleStaggeredDailyFlow(profile: DBKoraProfile): Promis
   const wakeMin = toMinutes(profile.wakeTime, '07:00');
   const rawSleep = toMinutes(profile.sleepTime, '23:00');
   const span = rawSleep > wakeMin ? rawSleep - wakeMin : 1440 - wakeMin + rawSleep;
-  const sleepWindow = plannedSleepHours(profile);
-  const sym = currencySymbol(profile.currency);
   const waterGoalText = formatLitres(profile.waterGoalMl || 2500);
-  const stepGoalText = (profile.stepGoal || 8000).toLocaleString();
   const roleCopy = getRoleFocusLine(profile);
   const goals = profile.primaryGoals || ['money', 'health', 'focus', 'wellness'];
-  const dailyBudgetHint =
-    profile.monthlyBudget && profile.monthlyBudget > 0
-      ? ` (target ${sym}${Math.round(profile.monthlyBudget / 30)}/day)`
-      : '';
 
   // Keep background notifications >= 30 min clear of user alarms and medicines
   const occupied: number[] = [];
@@ -637,72 +514,52 @@ export async function scheduleStaggeredDailyFlow(profile: DBKoraProfile): Promis
     enabled: boolean;
   }
 
+  // Automatic features (Steps, Sleep, digital Expenses) intentionally have NO logging notifications.
   const slots: SlotSpec[] = [
     {
-      offsetMin: 10,
-      title: `Good morning, ${firstName}`,
-      body: `Tap once to auto-log your ~${sleepWindow}h sleep.`,
-      actionTypeId: 'ACTION_SLEEP_MORNING',
-      enabled: true,
-    },
-    {
-      offsetMin: 35,
+      offsetMin: 25,
       title: 'Morning check-in',
       body: roleCopy.morn,
       actionTypeId: 'ACTION_ROUTINE_MORN',
       enabled: goals.includes('focus') || goals.includes('wellness'),
     },
     {
-      offsetMin: Math.round(span * 0.13),
+      offsetMin: Math.round(span * 0.14),
       title: `Hydration start, ${firstName}`,
       body: `Tap to log your first glass toward ${waterGoalText}.`,
       actionTypeId: 'ACTION_WATER',
       enabled: goals.includes('health'),
     },
     {
-      offsetMin: Math.round(span * 0.24),
+      offsetMin: Math.round(span * 0.27),
       title: 'Morning mood',
       body: `How are you feeling this morning, ${firstName}?`,
       actionTypeId: 'ACTION_MOOD',
       enabled: goals.includes('wellness'),
     },
     {
-      offsetMin: Math.round(span * 0.35),
+      offsetMin: Math.round(span * 0.41),
       title: 'Water check',
       body: `One tap keeps you on track for ${waterGoalText}.`,
       actionTypeId: 'ACTION_WATER',
       enabled: goals.includes('health'),
     },
     {
-      offsetMin: Math.round(span * 0.45),
-      title: 'Midday spend check',
-      body: `Any expense so far${dailyBudgetHint}? Log in one tap.`,
-      actionTypeId: 'ACTION_EXPENSE',
-      enabled: true,
-    },
-    {
       offsetMin: Math.round(span * 0.56),
-      title: 'Afternoon water',
-      body: `Stay steady toward ${waterGoalText} today.`,
-      actionTypeId: 'ACTION_WATER',
-      enabled: goals.includes('health'),
-    },
-    {
-      offsetMin: Math.round(span * 0.66),
       title: 'Afternoon mood',
       body: 'Quick one-tap check — no need to open the app.',
       actionTypeId: 'ACTION_MOOD',
       enabled: goals.includes('wellness'),
     },
     {
-      offsetMin: Math.round(span * 0.76),
-      title: `Step check (${stepGoalText} goal)`,
-      body: `Phone steps sync automatically. Need to add a walk, ${firstName}?`,
-      actionTypeId: 'ACTION_STEPS',
+      offsetMin: Math.round(span * 0.69),
+      title: 'Afternoon water',
+      body: `Stay steady toward ${waterGoalText} today.`,
+      actionTypeId: 'ACTION_WATER',
       enabled: goals.includes('health'),
     },
     {
-      offsetMin: Math.round(span * 0.85),
+      offsetMin: Math.round(span * 0.84),
       title: 'Evening water',
       body: `Final nudge toward ${waterGoalText} before bedtime.`,
       actionTypeId: 'ACTION_WATER',
@@ -716,24 +573,16 @@ export async function scheduleStaggeredDailyFlow(profile: DBKoraProfile): Promis
       enabled: goals.includes('wellness'),
     },
     {
-      offsetMin: Math.max(45, span - 55),
+      offsetMin: Math.max(40, span - 50),
       title: 'Night wrap-up',
       body: roleCopy.night,
       actionTypeId: 'ACTION_ROUTINE_NIGHT',
       enabled: goals.includes('focus') || goals.includes('wellness'),
     },
     {
-      offsetMin: Math.max(15, span - 25),
-      title: `Wind down, ${firstName}`,
-      body: `Bedtime is ${profile.sleepTime || '23:00'}. Tap when you sleep to auto-track ${profile.sleepGoalHours || sleepWindow}h rest.`,
-      actionTypeId: 'ACTION_SLEEP_NIGHT',
-      enabled: true,
-    },
-    {
-      offsetMin: span,
-      title: `Time for sleep, ${firstName}`,
-      body: `Good night — tap below to start automatic sleep tracking.`,
-      actionTypeId: 'ACTION_SLEEP_NIGHT',
+      offsetMin: Math.max(15, span - 20),
+      title: `Time to wind down, ${firstName}`,
+      body: `Bedtime is ${profile.sleepTime || '23:00'}. Rest well tonight.`,
       enabled: true,
     },
   ];

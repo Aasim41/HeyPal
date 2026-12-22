@@ -35,7 +35,6 @@ import {
   getMoneySnapshot,
   getTodayHealthLog,
   isOnboardingDoneSync,
-  saveHealthLog,
   type MoneySnapshot,
 } from '@/lib/koraStore';
 import { syncKoraWidgetSnapshot } from '@/lib/koraWidgetBridge';
@@ -195,15 +194,6 @@ export default function KoraHomePage() {
     setMood('proud');
     setTapLine('Nice — another 0.25 L logged.');
     toast.success('+0.25 L water');
-  };
-
-  const handleQuickSteps = async (e: React.MouseEvent) => {
-    e.stopPropagation();
-    const nextSteps = (health?.steps || 0) + 500;
-    const updated = await saveHealthLog({ steps: nextSteps });
-    setHealth(updated);
-    await awardXp(4, 1);
-    toast.success('+500 steps');
   };
 
   if (!profile) {
@@ -417,13 +407,7 @@ export default function KoraHomePage() {
             >
               <div className="flex items-center justify-between">
                 <span className="text-[11px] font-bold text-[#1D7A5F] flex items-center gap-1"><Footprints className="w-3.5 h-3.5" /> Steps</span>
-                <button
-                  type="button"
-                  onClick={handleQuickSteps}
-                  className="px-2 py-0.5 rounded-full bg-[#1D7A5F] text-white text-[10px] font-bold active:scale-95"
-                >
-                  +500
-                </button>
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#D7ECE3] text-[#1D7A5F]">Auto</span>
               </div>
               <div>
                 <p className="font-display font-bold text-lg text-[#193A30] leading-none">{stepsVal.toLocaleString()}</p>
@@ -444,17 +428,7 @@ export default function KoraHomePage() {
             >
               <div className="flex items-center justify-between">
                 <span className="text-[11px] font-bold text-[#2A6B4F] flex items-center gap-1"><Wallet className="w-3.5 h-3.5" /> Spent</span>
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    window.dispatchEvent(new CustomEvent('lumina_open_add_expense'));
-                  }}
-                  className="w-6 h-5 rounded-full bg-[#2A6B4F] text-white flex items-center justify-center active:scale-95"
-                  aria-label="Add expense"
-                >
-                  <Plus className="w-3 h-3" />
-                </button>
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#DFECE4] text-[#2A6B4F]">Auto</span>
               </div>
               <div>
                 <p className="font-display font-bold text-lg text-[#1A382B] leading-none truncate">

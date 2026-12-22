@@ -843,6 +843,65 @@ export async function addWater(amountMl: number, date = todayISO()): Promise<DBH
   return next;
 }
 
+const LAST_NIGHT_ACTIVITY_KEY = 'heypal_last_night_iso';
+
+function parseClockMinutes(hhmm?: string, fallback = '23:00'): number {
+  const [hh, mm] = (hhmm || fallback).split(':').map((n) => parseInt(n, 10));
+  const h = Math.max(0, Math.min(23, Number.isFinite(hh) ? hh : 23));
+  const m = Math.max(0, Math.min(59, Number.isFinite(mm) ? mm : 0));
+  return h * 60 + m;
+}
+
+/**
+ * Automatically tracks and records today's sleep without any manual input or logging prompts.
+ * Uses the user's last evening activity timestamp (when valid and within 3–13h before morning)
+ * or falls back cleanly to their configured bedtime → wake schedule.
+ */
+export async function autoRecordTodaySleep(profile: DBKoraProfile, date = todayISO()): Promise<DBHealthLog> {
+  const now = new Date();
+  const sleepMin = parseClockMinutes(profile.sleepTime, '23:00');
+  const wakeMin = parseClockMinutes(profile.wakeTime, '07:00');
+  const nowMin = now.getHours() * 60 + now.getMinutes();
+
+  // Save late-evening / pre-bed activity marker for next morning's automatic calculation
+  if (typeof window !== 'undefined') {
+    try {
+      const nearBed = sleepMin >= 18 * 60 ? nowMin >= sleepMin - 90 || nowMin < 3 * 60 : nowMin >= sleepMin - 90 && nowMin <= sleepMin + 120;
+      if (nearBed) {
+        window.localStorage.setItem(LAST_NIGHT_ACTIVITY_KEY, now.toISOString());
+      }
+    } catch {}
+  }
+
+  const cur = await getTodayHealthLog(date);
+  if (cur.sleepHours && cur.sleepHours > 0) return cur;
+
+  // Compute planned bedtime → wake duration (handles overnight wrap cleanly)
+  const plannedDiffMin = wakeMin >= sleepMin ? wakeMin - sleepMin : 1440 - sleepMin + wakeMin;
+  let computedHrs = Math.round((plannedDiffMin / 60) * 2) / 2;
+
+  if (typeof window !== 'undefined') {
+    try {
+      const raw = window.localStorage.getItem(LAST_NIGHT_ACTIVITY_KEY);
+      if (raw) {
+        const lastMs = new Date(raw).getTime();
+        const elapsedHrs = (now.getTime() - lastMs) / 3600000;
+        if (Number.isFinite(lastMs) && elapsedHrs >= 3 && elapsedHrs <= 13 && nowMin >= Math.max(4 * 60, wakeMin - 90)) {
+          computedHrs = Math.round(elapsedHrs * 2) / 2;
+          window.localStorage.removeItem(LAST_NIGHT_ACTIVITY_KEY);
+        }
+      }
+    } catch {}
+  }
+
+  const clampedHrs = Math.max(4, Math.min(12, computedHrs || profile.sleepGoalHours || 8));
+  const goal = profile.sleepGoalHours || 8;
+  const quality = clampedHrs >= goal - 0.5 ? 5 : clampedHrs >= goal - 1.5 ? 4 : 3;
+
+  // Record automatically once morning arrives (or immediately if no sleep exists yet for today)
+  return saveHealthLog({ sleepHours: clampedHrs, sleepQuality: quality }, date);
+}
+
 export async function logWorkout(input: {
   type: WorkoutType;
   title?: string;
