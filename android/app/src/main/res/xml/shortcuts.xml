@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="log_expense"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_add"
+        android:shortcutShortLabel="@string/shortcut_add">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.lumina.smartexpense"
+            android:targetClass="com.lumina.smartexpense.MainActivity"
+            android:data="https://localhost/?action=add" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="quick_log_20"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_add"
+        android:shortcutShortLabel="@string/shortcut_quick_20">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.lumina.smartexpense"
+            android:targetClass="com.lumina.smartexpense.MainActivity"
+            android:data="https://localhost/?action=add&amp;amount=20" />
+    </shortcut>
+</shortcuts>
+

@@ -1,0 +1,10 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">HeyPal</string>
+    <string name="title_activity_main">HeyPal</string>
+    <string name="package_name">com.heypal.app</string>
+    <string name="custom_url_scheme">com.heypal.app</string>
+    <string name="shortcut_add">Log Expense</string>
+    <string name="shortcut_quick_20">Quick ₹20</string>
+    <string name="notification_listener_label">HeyPal UPI &amp; Bank Alerts</string>
+</resources>
