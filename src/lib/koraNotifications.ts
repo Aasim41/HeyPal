@@ -24,6 +24,13 @@ const LEGACY_CHANNEL_IDS = ['heypal_alarms', 'heypal_auto_logs'];
 
 const STAGGERED_BASE_ID = 8100; // Reserves 8100..8129 for silent background personalized flow
 
+// Attach both monochrome status-bar badge (smallIcon) and full-color Concept 3 app icon (largeIcon)
+const NOTIF_ICON_PROPS = {
+  smallIcon: 'ic_stat_heypal',
+  largeIcon: 'heypal_notif_icon',
+  iconColor: '#2A6B4F',
+};
+
 let actionTypesRegistered = false;
 let channelsReady = false;
 
@@ -167,6 +174,7 @@ export async function handleLocalNotificationAction(event: ActionPerformed): Pro
           notifications: [
             {
               id: makeNumericId(),
+              ...NOTIF_ICON_PROPS,
               title: `Medicine: ${med.name}`,
               body: `${med.dosage || 'Scheduled dose'} (snoozed)`,
               channelId: ALARM_CHANNEL_ID,
@@ -224,6 +232,7 @@ export async function handleLocalNotificationAction(event: ActionPerformed): Pro
           notifications: [
             {
               id: makeNumericId(),
+              ...NOTIF_ICON_PROPS,
               title: rem.title,
               body: rem.note || 'Snoozed alarm from HeyPal',
               channelId: ALARM_CHANNEL_ID,
@@ -390,6 +399,7 @@ export async function scheduleAlarmWithResult(rem: DBReminder): Promise<Schedule
         : rem.note?.trim() || 'Alarm from HeyPal';
 
     const base = {
+      ...NOTIF_ICON_PROPS,
       title: rem.title,
       body: bodyText,
       channelId: ALARM_CHANNEL_ID,
@@ -643,6 +653,7 @@ export async function scheduleStaggeredDailyFlow(profile: DBKoraProfile): Promis
             const finalMin = nudgeAwayFromCollisions(wakeMin + slot.offsetMin);
             return {
               id: STAGGERED_BASE_ID + idx,
+              ...NOTIF_ICON_PROPS,
               title: slot.title,
               body: slot.body,
               ...(slot.largeBody ? { largeBody: slot.largeBody, summaryText: 'Daily Summary' } : {}),
@@ -692,6 +703,7 @@ export async function scheduleMedicineWithResult(med: DBMedicine): Promise<Sched
       notifications: [
         {
           id: notifId,
+          ...NOTIF_ICON_PROPS,
           title: `Medicine: ${med.name}`,
           body: `${med.dosage || 'Scheduled dose'}${med.pillsLeft <= med.lowAlertAt ? ' — low stock, refill soon' : ''}`,
           channelId: ALARM_CHANNEL_ID,
@@ -737,6 +749,7 @@ export async function scheduleBillReminder(bill: DBRecurringBill): Promise<numbe
       notifications: [
         {
           id: notifId,
+          ...NOTIF_ICON_PROPS,
           title: `Bill due: ${bill.name}`,
           body: `Amount: ${bill.amount}.`,
           channelId: ALARM_CHANNEL_ID,
@@ -819,7 +832,7 @@ export async function checkDueWebReminders(firedKeys: Set<string>): Promise<Arra
   if (due.length && 'Notification' in window && Notification.permission === 'granted') {
     for (const d of due) {
       try {
-        new Notification(d.title, { body: d.body });
+        new Notification(d.title, { body: d.body, icon: '/icon-192x192.png' });
       } catch {}
     }
   }

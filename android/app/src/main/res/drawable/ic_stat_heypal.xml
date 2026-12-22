@@ -1,12 +1,15 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
-    android:viewportWidth="24"
-    android:viewportHeight="24">
+    android:viewportWidth="96"
+    android:viewportHeight="96">
+    <!-- Bold P silhouette matching HeyPal Concept 3 logo (evenOdd carves the bowl cleanly) -->
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M6,3h6.5C15.9,3 18.5,5.4 18.5,8.7C18.5,12 15.9,14.4 12.5,14.4H9.6V21H6V3ZM9.6,6.4V11H12.2C13.7,11 14.8,10.1 14.8,8.7C14.8,7.3 13.7,6.4 12.2,6.4H9.6Z" />
+        android:fillType="evenOdd"
+        android:pathData="M24,27 A7,7 0,0 1,31 20 H53 A24,24 0,0 1,53 68 H38 V69 A7,7 0,0 1,24 69 Z M38,34 V54 H53 A10,10 0,0 0,53 34 Z" />
+    <!-- Spark dot -->
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M18.6,17.2m-2.1,0a2.1,2.1 0,1 1,4.2 0a2.1,2.1 0,1 1,-4.2 0" />
+        android:pathData="M67,70 m-8.5,0 a8.5,8.5 0,1 1,17 0 a8.5,8.5 0,1 1,-17 0" />
 </vector>
