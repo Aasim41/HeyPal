@@ -28,7 +28,6 @@ jobs:
       - name: Accept Android SDK licenses
         run: |
           SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
-          echo "ANDROID_HOME=$SDK_ROOT"
           yes | "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --licenses || true
 
       - name: Install dependencies
@@ -40,18 +39,57 @@ jobs:
       - name: Sync Capacitor Android project
         run: npx cap sync android
 
-      - name: Build Debug APK
+      - name: Prepare signing keystore
+        id: keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          STORE_PASS: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$STORE_PASS" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASS" ]; then
+            echo "Using repository release keystore secret"
+            echo "$KEYSTORE_B64" | base64 --decode > android/app/heypal-release.jks
+            echo "store_pass=$STORE_PASS" >> "$GITHUB_OUTPUT"
+            echo "key_alias=$KEY_ALIAS" >> "$GITHUB_OUTPUT"
+            echo "key_pass=$KEY_PASS" >> "$GITHUB_OUTPUT"
+          else
+            echo "No release keystore secret found — generating clean CI signing key"
+            keytool -genkeypair -v \
+              -keystore android/app/heypal-release.jks \
+              -alias heypal \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass heypal-ci-pass -keypass heypal-ci-pass \
+              -dname "CN=HeyPal, OU=Mobile, O=HeyPal, L=India, ST=IN, C=IN"
+            echo "store_pass=heypal-ci-pass" >> "$GITHUB_OUTPUT"
+            echo "key_alias=heypal" >> "$GITHUB_OUTPUT"
+            echo "key_pass=heypal-ci-pass" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build Signed Release APK
         working-directory: android
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon
+          ./gradlew assembleRelease --no-daemon \
+            -PRELEASE_STORE_FILE=heypal-release.jks \
+            -PRELEASE_STORE_PASSWORD="${{ steps.keystore.outputs.store_pass }}" \
+            -PRELEASE_KEY_ALIAS="${{ steps.keystore.outputs.key_alias }}" \
+            -PRELEASE_KEY_PASSWORD="${{ steps.keystore.outputs.key_pass }}"
 
-      - name: Rename APK for clarity
-        run: cp android/app/build/outputs/apk/debug/app-debug.apk HeyPal-debug.apk
+      - name: Verify APK signature & package
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          APKSIGNER=$(ls -d "$SDK_ROOT"/build-tools/*/apksigner | sort -V | tail -n 1)
+          AAPT=$(ls -d "$SDK_ROOT"/build-tools/*/aapt2 | sort -V | tail -n 1)
+          APK="android/app/build/outputs/apk/release/app-release.apk"
+          "$APKSIGNER" verify --verbose "$APK"
+          "$AAPT" dump badging "$APK" | head -n 5
+          cp "$APK" HeyPal-v1.0.0.apk
+          ls -lh HeyPal-v1.0.0.apk
 
-      - name: Upload HeyPal APK artifact
+      - name: Upload HeyPal Release APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: HeyPal-Android-APK
-          path: HeyPal-debug.apk
+          name: HeyPal-Release-APK
+          path: HeyPal-v1.0.0.apk
           retention-days: 30
