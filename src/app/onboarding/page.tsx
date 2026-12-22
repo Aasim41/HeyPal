@@ -37,10 +37,9 @@ type ActivityId = 'sedentary' | 'light' | 'moderate' | 'active';
 type StepId = 'welcome' | 'about' | 'goals' | 'role' | 'money' | 'health' | 'routine';
 
 const GOAL_OPTIONS: Array<{ id: GoalId; title: string; icon: typeof Wallet; accent: string; soft: string }> = [
-  { id: 'money', title: 'Money', icon: Wallet, accent: '#2D5241', soft: '#E8F0EA' },
-  { id: 'health', title: 'Health', icon: HeartPulse, accent: '#1E6B52', soft: '#E5F2EC' },
-  { id: 'focus', title: 'Focus & Tasks', icon: Target, accent: '#9B5E3F', soft: '#F5EAE2' },
-  { id: 'wellness', title: 'Mood & Journal', icon: Smile, accent: '#5E4B70', soft: '#EEEAF3' },
+  { id: 'health', title: 'Health', icon: HeartPulse, accent: '#1D7A5F', soft: '#E5F2EC' },
+  { id: 'focus', title: 'Focus & Tasks', icon: Target, accent: '#B56338', soft: '#F5EAE2' },
+  { id: 'wellness', title: 'Mood & Journal', icon: Smile, accent: '#6B518A', soft: '#EEEAF3' },
 ];
 
 const OCCUPATIONS: Array<{ id: OccupationId; label: string }> = [
@@ -112,8 +111,7 @@ export default function OnboardingPage() {
   const contentRef = useRef<HTMLDivElement>(null);
 
   const steps = useMemo<StepId[]>(() => {
-    const list: StepId[] = ['welcome', 'about', 'goals', 'role'];
-    if (primaryGoals.includes('money')) list.push('money');
+    const list: StepId[] = ['welcome', 'about', 'goals', 'role', 'money'];
     if (primaryGoals.includes('health')) list.push('health');
     list.push('routine');
     return list;
@@ -127,7 +125,6 @@ export default function OnboardingPage() {
     if (occupation === 'working') h.push('Top 3 work tasks');
     if (occupation === 'freelancer') h.push('Track billable hours');
     if (occupation === 'business') h.push('Daily priority check');
-    if (primaryGoals.includes('money')) h.push('Log daily expenses');
     if (primaryGoals.includes('health')) h.push('Hit water goal', 'Daily walk');
     if (primaryGoals.includes('focus')) h.push('1 focus session');
     if (primaryGoals.includes('wellness')) h.push('Mood check-in');
@@ -269,9 +266,9 @@ export default function OnboardingPage() {
         waistCm: gender === 'male' && waistCm ? parseFloat(waistCm) : undefined,
         lastPeriodStartDate: gender === 'female' && periodTrackerEnabled ? lastPeriodStartDate : undefined,
         cycleLengthDays: parseInt(cycleLengthDays, 10) || 28,
-        primaryGoals,
+        primaryGoals: Array.from(new Set([...primaryGoals, 'money' as GoalId])),
         currency,
-        monthlyBudget: primaryGoals.includes('money') ? parseFloat(monthlyBudget) || 0 : 0,
+        monthlyBudget: parseFloat(monthlyBudget) || 0,
         heightCm: hCm,
         currentWeightKg: wKg,
         weightGoalKg: parseFloat(weightGoalKg) || wKg,
@@ -434,19 +431,25 @@ export default function OnboardingPage() {
           <div className="space-y-5">
             <div>
               <h2 className="font-display font-bold text-2xl">Pick what to show.</h2>
-              <p className="text-xs text-[#8A6D57] mt-1">Unselected areas stay completely hidden.</p>
+              <p className="text-xs text-[#8A6D57] mt-1">Money tracking is always included automatically.</p>
             </div>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-2.5">
               {GOAL_OPTIONS.map((g) => {
                 const Icon = g.icon;
                 const active = primaryGoals.includes(g.id);
                 return (
-                  <button key={g.id} type="button" onClick={() => setPrimaryGoals((prev) => prev.includes(g.id) ? (prev.length === 1 ? prev : prev.filter((x) => x !== g.id)) : [...prev, g.id])} className="aspect-square rounded-3xl p-4 flex flex-col justify-between text-left border transition-all active:scale-95" style={{ backgroundColor: active ? g.accent : '#FFFFFF', borderColor: active ? g.accent : '#E3D4C5', color: active ? '#FFFFFF' : '#3F2C21' }}>
-                    <div className="flex justify-between items-start w-full">
+                  <button
+                    key={g.id}
+                    type="button"
+                    onClick={() => setPrimaryGoals((prev) => prev.includes(g.id) ? (prev.filter((x) => x !== 'money').length === 1 ? prev : prev.filter((x) => x !== g.id)) : [...prev, g.id])}
+                    className="w-full rounded-3xl px-5 py-4 flex items-center justify-between text-left border transition-all active:scale-[0.98]"
+                    style={{ backgroundColor: active ? g.accent : '#FFFFFF', borderColor: active ? g.accent : '#E3D4C5', color: active ? '#FFFFFF' : '#3F2C21' }}
+                  >
+                    <div className="flex items-center gap-3.5">
                       <Icon className="w-6 h-6" />
-                      {active && <Check className="w-5 h-5" />}
+                      <span className="font-display font-bold text-base">{g.title}</span>
                     </div>
-                    <span className="font-display font-bold text-base">{g.title}</span>
+                    {active && <Check className="w-5 h-5" />}
                   </button>
                 );
               })}

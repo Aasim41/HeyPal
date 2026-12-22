@@ -26,6 +26,7 @@ import {
 import { ensureKoraProfile, updateKoraProfile } from '@/lib/koraStore';
 import {
   cancelNotificationById,
+  formatTriggerPreview,
   getKoraNotificationPermissionState,
   makeNumericId,
   requestKoraNotificationPermission,
@@ -52,14 +53,24 @@ const REPEATS: Array<{ id: DBReminder['repeat']; label: string }> = [
   { id: 'weekly', label: 'Weekly' },
 ];
 
+const ADVANCE_OPTIONS = [
+  { mins: 0, label: 'At time' },
+  { mins: 5, label: '5m before' },
+  { mins: 10, label: '10m before' },
+  { mins: 15, label: '15m before' },
+  { mins: 30, label: '30m before' },
+  { mins: 60, label: '1h before' },
+];
+
 export default function RemindersPage() {
   const [profile, setProfile] = useState<DBKoraProfile | null>(null);
   const [reminders, setReminders] = useState<DBReminder[]>([]);
 
-  // Minimal clean reminder form fields
+  // Minimal clean alarm-style reminder form
   const [title, setTitle] = useState('');
   const [timeHHMM, setTimeHHMM] = useState('09:00');
-  const [repeat, setRepeat] = useState<DBReminder['repeat']>('daily');
+  const [advanceMinutes, setAdvanceMinutes] = useState(0);
+  const [repeat, setRepeat] = useState<DBReminder['repeat']>('none');
   const [dateISO, setDateISO] = useState(todayISO());
   const [category, setCategory] = useState<ReminderCategory>('custom');
   const [note, setNote] = useState('');
@@ -96,6 +107,7 @@ export default function RemindersPage() {
       dateISO: repeat === 'none' ? dateISO : undefined,
       remindAt: new Date(`${dateISO}T${timeHHMM}:00`).toISOString(),
       repeat,
+      advanceMinutes,
       category,
       enabled: true,
       note: note.trim() || undefined,
@@ -181,8 +193,8 @@ export default function RemindersPage() {
             <ArrowLeft className="w-4 h-4" />
           </button>
           <div>
-            <h1 className="font-display font-bold text-xl text-[#1D393B]">Reminders</h1>
-            <p className="text-xs text-[#4C7072]">Scheduled alerts and water nudges</p>
+            <h1 className="font-display font-bold text-xl text-[#1D393B]">Reminders &amp; Alarms</h1>
+            <p className="text-xs text-[#4C7072]">Rings at or before scheduled time</p>
           </div>
         </div>
         {permState === 'granted' ? (
@@ -269,11 +281,36 @@ export default function RemindersPage() {
             </div>
           </div>
 
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between text-[11px] font-semibold text-[#4C7072]">
+              <span>Alarm rings</span>
+              <span className="text-[#2A585A] font-bold">
+                {formatTriggerPreview(timeHHMM, advanceMinutes)}
+              </span>
+            </div>
+            <div className="flex gap-1.5 flex-wrap">
+              {ADVANCE_OPTIONS.map((opt) => (
+                <button
+                  key={opt.mins}
+                  type="button"
+                  onClick={() => setAdvanceMinutes(opt.mins)}
+                  className={`px-2.5 py-1.5 rounded-full text-[11px] font-bold border ${
+                    advanceMinutes === opt.mins
+                      ? 'bg-[#2A585A] border-[#2A585A] text-white'
+                      : 'bg-[#F2F7F7] border-[#CFE0E0] text-[#2A585A]'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
           <button
             type="submit"
             className="w-full py-2.5 rounded-2xl bg-[#2A585A] text-white text-xs font-bold flex items-center justify-center gap-1.5 active:scale-[0.98]"
           >
-            <Plus className="w-4 h-4" /> Set Reminder
+            <Plus className="w-4 h-4" /> Set Alarm Reminder
           </button>
         </form>
 
@@ -286,9 +323,9 @@ export default function RemindersPage() {
                   <Droplets className="w-4 h-4" />
                 </div>
                 <div>
-                  <h3 className="text-sm font-bold text-[#1D393B]">Smart Water Nudges</h3>
+                  <h3 className="text-sm font-bold text-[#1D393B]">Automatic Quick Check-Ins</h3>
                   <p className="text-[11px] text-[#4C7072]">
-                    Spaced between {profile.wakeTime || '07:00'} and {profile.sleepTime || '23:00'}
+                    Action buttons for water, mood, steps &amp; sleep between {profile.wakeTime || '07:00'}–{profile.sleepTime || '23:00'}
                   </p>
                 </div>
               </div>
@@ -359,10 +396,14 @@ export default function RemindersPage() {
                         {rem.title}
                       </p>
                     </div>
-                    <p className="text-[11px] text-[#4C7072] mt-0.5 flex items-center gap-1.5">
+                    <p className="text-[11px] text-[#4C7072] mt-0.5 flex items-center gap-1.5 flex-wrap">
                       <Clock className="w-3 h-3" />
-                      {rem.timeHHMM || '09:00'} • {rem.repeat === 'none' ? rem.dateISO || 'Once' : rem.repeat}
-                      {rem.category ? ` • ${rem.category}` : ''}
+                      <span>
+                        {rem.advanceMinutes
+                          ? `Rings ${formatTriggerPreview(rem.timeHHMM, rem.advanceMinutes)} (${rem.advanceMinutes}m before ${formatTriggerPreview(rem.timeHHMM, 0)})`
+                          : formatTriggerPreview(rem.timeHHMM, 0)}
+                      </span>
+                      <span>• {rem.repeat === 'none' ? rem.dateISO || 'Once' : rem.repeat}</span>
                     </p>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">

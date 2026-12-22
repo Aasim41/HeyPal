@@ -70,14 +70,14 @@ export function BottomNav() {
   };
 
   const navItems = useMemo(() => {
-    const items = [{ id: 'home', name: 'Home', href: '/kora/', icon: Home, activeColor: '#7A543B' }];
-    if (goals.includes('money')) {
-      items.push({ id: 'money', name: 'Money', href: '/', icon: Wallet, activeColor: '#2A6B4F' });
-    }
-    items.push({ id: 'life', name: 'Life', href: '/life/', icon: LayoutGrid, activeColor: '#7A543B' });
-    items.push({ id: 'grow', name: 'Grow', href: '/play/', icon: Award, activeColor: '#7A543B' });
-    return items;
-  }, [goals]);
+    // Money is an automatic built-in feature of HeyPal (not an optional habit)
+    return [
+      { id: 'home', name: 'Home', href: '/kora/', icon: Home, activeColor: '#7A543B' },
+      { id: 'money', name: 'Money', href: '/', icon: Wallet, activeColor: '#2A6B4F' },
+      { id: 'life', name: 'Life', href: '/life/', icon: LayoutGrid, activeColor: '#7A543B' },
+      { id: 'grow', name: 'Grow', href: '/play/', icon: Award, activeColor: '#7A543B' },
+    ];
+  }, []);
 
   const cleanPath = pathname.replace(/^\/+/, '').replace(/\/+$/, '').replace(/(^|\/)index\.html$/, '');
   const normalizedPath = cleanPath ? `/${cleanPath}` : '/';

@@ -609,7 +609,7 @@ html[data-kora-money="true"] section > div > h2 {
   color: #1A382B !important;
 }
 
-/* Global clearance below fixed KoraMoneyNav so NO Money page heading is ever clipped */
+/* Global clearance below fixed 2-tab KoraMoneyNav so NO Money page heading is ever clipped */
 html[data-kora-money="true"] body {
   padding-top: calc(3.25rem + env(safe-area-inset-top, 0px));
 }

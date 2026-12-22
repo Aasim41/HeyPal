@@ -1,16 +1,33 @@
 'use client';
 
 import { Capacitor } from '@capacitor/core';
-import { LocalNotifications } from '@capacitor/local-notifications';
-import { db, todayISO, type DBKoraProfile, type DBMedicine, type DBRecurringBill, type DBReminder } from './db';
+import { LocalNotifications, type ActionPerformed } from '@capacitor/local-notifications';
+import {
+  db,
+  generateId,
+  nowISO,
+  todayISO,
+  type DBKoraProfile,
+  type DBMedicine,
+  type DBRecurringBill,
+  type DBReminder,
+} from './db';
+import { addWater, awardXp, formatLitres, saveHealthLog } from './koraStore';
+import { syncKoraWidgetSnapshot } from './koraWidgetBridge';
 
-export const KORA_CHANNEL_ID = 'kora_reminders';
+export const ALARM_CHANNEL_ID = 'heypal_alarms';
+export const AUTO_LOG_CHANNEL_ID = 'heypal_auto_logs';
+
 const WATER_ID_BASE = 8100;
 const SLEEP_WIND_DOWN_ID = 8200;
+const AUTO_MOOD_ID_BASE = 8300;
+const AUTO_STEPS_ID_BASE = 8400;
+const AUTO_SLEEP_CHECK_ID = 8500;
+
+let actionTypesRegistered = false;
 
 export function makeNumericId(seed?: number): number {
   if (seed && Number.isFinite(seed) && seed > 0) return Math.floor(seed);
-  // Keep space of 5 consecutive IDs for Mon-Fri weekday repeats (max < 2^31)
   return Math.floor(10000 + Math.random() * 180000) * 10;
 }
 
@@ -18,17 +35,193 @@ export async function ensureKoraNotificationChannel(): Promise<void> {
   if (!Capacitor.isNativePlatform()) return;
   try {
     await LocalNotifications.createChannel({
-      id: KORA_CHANNEL_ID,
-      name: 'HeyPal Reminders',
-      description: 'Water nudges, medicines, habits, bills, and custom reminders',
-      importance: 4, // HIGH — wakes screen & makes sound reliably
-      visibility: 1, // PUBLIC
+      id: ALARM_CHANNEL_ID,
+      name: 'HeyPal Alarms & Reminders',
+      description: 'Alarm-style reminders and medicine doses ringing at or before their exact time',
+      importance: 5, // MAX — pops over lock/screen with sound & vibration
+      visibility: 1,
+      sound: 'default',
+      vibration: true,
+    });
+    await LocalNotifications.createChannel({
+      id: AUTO_LOG_CHANNEL_ID,
+      name: 'HeyPal Quick Check-Ins',
+      description: 'Automatic water, mood, steps & sleep check-ins with one-tap log buttons',
+      importance: 4,
+      visibility: 1,
       sound: 'default',
       vibration: true,
     });
   } catch (err) {
-    console.warn('Could not create notification channel:', err);
+    console.warn('Could not create notification channels:', err);
   }
+}
+
+/**
+ * Registers real Android notification action buttons so users complete logs
+ * right from the notification shade WITHOUT opening the app UI.
+ */
+export async function registerHeyPalActionTypes(): Promise<void> {
+  if (!Capacitor.isNativePlatform() || actionTypesRegistered) return;
+  try {
+    await LocalNotifications.registerActionTypes({
+      types: [
+        {
+          id: 'ACTION_WATER',
+          actions: [
+            { id: 'water_250', title: '+0.25 L' },
+            { id: 'water_500', title: '+0.5 L' },
+          ],
+        },
+        {
+          id: 'ACTION_MEDICINE',
+          actions: [
+            { id: 'med_taken', title: 'Taken' },
+            { id: 'med_snooze', title: 'Snooze 15m' },
+          ],
+        },
+        {
+          id: 'ACTION_MOOD',
+          actions: [
+            { id: 'mood_5', title: 'Great' },
+            { id: 'mood_4', title: 'Good' },
+            { id: 'mood_2', title: 'Low' },
+          ],
+        },
+        {
+          id: 'ACTION_STEPS',
+          actions: [
+            { id: 'steps_1000', title: '+1,000 Steps' },
+            { id: 'steps_done', title: 'Done' },
+          ],
+        },
+        {
+          id: 'ACTION_SLEEP',
+          actions: [
+            { id: 'sleep_7', title: '7 hrs' },
+            { id: 'sleep_8', title: '8 hrs' },
+          ],
+        },
+        {
+          id: 'ACTION_ALARM',
+          actions: [
+            { id: 'rem_done', title: 'Done' },
+            { id: 'rem_snooze', title: 'Snooze 10m' },
+          ],
+        },
+      ],
+    });
+    actionTypesRegistered = true;
+  } catch (err) {
+    console.warn('Could not register notification action types:', err);
+  }
+}
+
+/**
+ * Handles one-tap notification action buttons directly into IndexedDB.
+ */
+export async function handleLocalNotificationAction(event: ActionPerformed): Promise<string | null> {
+  const actionId = event.actionId;
+  const extra = (event.notification?.extra || {}) as Record<string, any>;
+  const today = todayISO();
+
+  try {
+    if (actionId === 'water_250' || actionId === 'water_500') {
+      const ml = actionId === 'water_500' ? 500 : 250;
+      const next = await addWater(ml);
+      await syncKoraWidgetSnapshot();
+      return `Logged +${formatLitres(ml)} water (${formatLitres(next.waterMl)} today)`;
+    }
+
+    if (actionId === 'med_taken' && extra.medicineId) {
+      const med = await db.medicines.get(extra.medicineId);
+      if (med && !med.takenDates?.includes(today)) {
+        await db.medicines.update(med.id, {
+          takenDates: [...(med.takenDates || []), today],
+          pillsLeft: Math.max(0, med.pillsLeft - 1),
+        });
+      }
+      return med ? `Marked ${med.name} taken` : 'Medicine marked taken';
+    }
+
+    if (actionId === 'med_snooze' && extra.medicineId) {
+      const med = await db.medicines.get(extra.medicineId);
+      if (med && Capacitor.isNativePlatform()) {
+        await LocalNotifications.schedule({
+          notifications: [
+            {
+              id: makeNumericId(),
+              title: `Medicine: ${med.name}`,
+              body: `${med.dosage || 'Scheduled dose'} (snoozed)`,
+              channelId: ALARM_CHANNEL_ID,
+              actionTypeId: 'ACTION_MEDICINE',
+              extra: { medicineId: med.id },
+              schedule: { at: new Date(Date.now() + 15 * 60000), allowWhileIdle: true },
+            },
+          ],
+        });
+      }
+      return 'Medicine snoozed 15 min';
+    }
+
+    if (actionId === 'mood_5' || actionId === 'mood_4' || actionId === 'mood_2') {
+      const score = actionId === 'mood_5' ? 5 : actionId === 'mood_4' ? 4 : 2;
+      const tag = score === 5 ? 'Great' : score === 4 ? 'Good' : 'Low';
+      await db.moodEntries.put({
+        id: generateId(),
+        date: today,
+        score,
+        energy: score,
+        tags: [tag],
+        note: 'Logged from notification',
+        created_at: nowISO(),
+      });
+      await awardXp(6, 1);
+      return `Mood logged: ${tag}`;
+    }
+
+    if (actionId === 'steps_1000') {
+      const cur = await db.healthLogs.get(`health_${today}`);
+      await saveHealthLog({ steps: (cur?.steps || 0) + 1000 });
+      await awardXp(5, 1);
+      return 'Added +1,000 steps';
+    }
+
+    if (actionId === 'sleep_7' || actionId === 'sleep_8') {
+      const hrs = actionId === 'sleep_8' ? 8 : 7;
+      await saveHealthLog({ sleepHours: hrs });
+      await awardXp(8, 2);
+      return `Logged ${hrs} hrs sleep`;
+    }
+
+    if (actionId === 'rem_done' && extra.reminderId) {
+      await db.reminders.update(extra.reminderId, { completed: true });
+      return 'Reminder marked done';
+    }
+
+    if (actionId === 'rem_snooze' && extra.reminderId) {
+      const rem = await db.reminders.get(extra.reminderId);
+      if (rem && Capacitor.isNativePlatform()) {
+        await LocalNotifications.schedule({
+          notifications: [
+            {
+              id: makeNumericId(),
+              title: rem.title,
+              body: rem.note || 'Snoozed alarm from HeyPal',
+              channelId: ALARM_CHANNEL_ID,
+              actionTypeId: 'ACTION_ALARM',
+              extra: { reminderId: rem.id },
+              schedule: { at: new Date(Date.now() + 10 * 60000), allowWhileIdle: true },
+            },
+          ],
+        });
+      }
+      return 'Alarm snoozed 10 min';
+    }
+  } catch (err) {
+    console.warn('Action handler failed:', err);
+  }
+  return null;
 }
 
 export async function getKoraNotificationPermissionState(): Promise<'granted' | 'denied' | 'prompt' | 'unsupported'> {
@@ -52,6 +245,7 @@ export async function requestKoraNotificationPermission(): Promise<boolean> {
   try {
     if (Capacitor.isNativePlatform()) {
       await ensureKoraNotificationChannel();
+      await registerHeyPalActionTypes();
       const status = await LocalNotifications.requestPermissions();
       return status.display === 'granted';
     }
@@ -60,20 +254,32 @@ export async function requestKoraNotificationPermission(): Promise<boolean> {
       const perm = await Notification.requestPermission();
       return perm === 'granted';
     }
-  } catch (err) {
-    console.warn('Notification permission request failed:', err);
-  }
+  } catch {}
   return false;
+}
+
+function subtractMinutes(hhmm: string, advanceMinutes: number): { hour: number; minute: number } {
+  const [hh, mm] = (hhmm || '09:00').split(':').map((n) => parseInt(n, 10));
+  const safeH = Math.max(0, Math.min(23, Number.isFinite(hh) ? hh : 9));
+  const safeM = Math.max(0, Math.min(59, Number.isFinite(mm) ? mm : 0));
+  const total = ((safeH * 60 + safeM - Math.max(0, advanceMinutes)) % 1440 + 1440) % 1440;
+  return { hour: Math.floor(total / 60), minute: total % 60 };
+}
+
+export function formatTriggerPreview(timeHHMM?: string, advanceMinutes = 0): string {
+  const { hour, minute } = subtractMinutes(timeHHMM || '09:00', advanceMinutes);
+  const ampm = hour >= 12 ? 'PM' : 'AM';
+  const h12 = hour % 12 === 0 ? 12 : hour % 12;
+  return `${h12}:${String(minute).padStart(2, '0')} ${ampm}`;
 }
 
 export function computeNextTriggerDate(rem: {
   timeHHMM?: string;
   dateISO?: string;
   repeat: 'none' | 'daily' | 'weekdays' | 'weekly';
+  advanceMinutes?: number;
 }): Date {
-  const [hh, mm] = (rem.timeHHMM || '09:00').split(':').map((n) => parseInt(n, 10));
-  const hour = Math.max(0, Math.min(23, Number.isFinite(hh) ? hh : 9));
-  const minute = Math.max(0, Math.min(59, Number.isFinite(mm) ? mm : 0));
+  const { hour, minute } = subtractMinutes(rem.timeHHMM || '09:00', rem.advanceMinutes || 0);
 
   if (rem.repeat === 'none' && rem.dateISO) {
     const [y, m, d] = rem.dateISO.split('-').map((n) => parseInt(n, 10));
@@ -85,13 +291,9 @@ export function computeNextTriggerDate(rem: {
 
   const next = new Date();
   next.setHours(hour, minute, 0, 0);
-  if (next.getTime() <= Date.now() + 5000) {
-    next.setDate(next.getDate() + 1);
-  }
+  if (next.getTime() <= Date.now() + 5000) next.setDate(next.getDate() + 1);
   if (rem.repeat === 'weekdays') {
-    while (next.getDay() === 0 || next.getDay() === 6) {
-      next.setDate(next.getDate() + 1);
-    }
+    while (next.getDay() === 0 || next.getDay() === 6) next.setDate(next.getDate() + 1);
   }
   return next;
 }
@@ -99,19 +301,21 @@ export function computeNextTriggerDate(rem: {
 export async function cancelNotificationById(id?: number): Promise<void> {
   if (!id || !Capacitor.isNativePlatform()) return;
   try {
-    // Cancel base id plus up to 4 weekday sub-ids
     const ids = [id, id + 1, id + 2, id + 3, id + 4].map((n) => ({ id: n }));
     await LocalNotifications.cancel({ notifications: ids });
   } catch {}
 }
 
+/**
+ * Alarm-style reminder: rings ONCE sharply AT or BEFORE the scheduled time (advanceMinutes).
+ * Never spams throughout the day.
+ */
 export async function scheduleUserReminder(rem: DBReminder): Promise<number> {
   const notifId = rem.notifId || makeNumericId();
   if (rem.enabled === false) {
     await cancelNotificationById(notifId);
     return notifId;
   }
-
   if (!Capacitor.isNativePlatform()) return notifId;
 
   const granted = await requestKoraNotificationPermission();
@@ -119,70 +323,45 @@ export async function scheduleUserReminder(rem: DBReminder): Promise<number> {
 
   try {
     await ensureKoraNotificationChannel();
+    await registerHeyPalActionTypes();
     await cancelNotificationById(notifId);
 
-    const [hh, mm] = (rem.timeHHMM || '09:00').split(':').map((n) => parseInt(n, 10));
-    const hour = Math.max(0, Math.min(23, Number.isFinite(hh) ? hh : 9));
-    const minute = Math.max(0, Math.min(59, Number.isFinite(mm) ? mm : 0));
-    const at = computeNextTriggerDate({
-      timeHHMM: rem.timeHHMM,
-      dateISO: rem.dateISO,
-      repeat: rem.repeat,
-    });
+    const adv = Math.max(0, rem.advanceMinutes || 0);
+    const { hour, minute } = subtractMinutes(rem.timeHHMM || '09:00', adv);
+    const at = computeNextTriggerDate(rem);
+
+    const bodyText =
+      adv > 0
+        ? `Starts in ${adv} min (${rem.timeHHMM})${rem.note ? ` — ${rem.note}` : ''}`
+        : rem.note?.trim() || 'Alarm from HeyPal';
 
     const base = {
       title: rem.title,
-      body: rem.note?.trim() || 'Reminder from HeyPal',
-      channelId: KORA_CHANNEL_ID,
+      body: bodyText,
+      channelId: ALARM_CHANNEL_ID,
+      actionTypeId: 'ACTION_ALARM',
       extra: { reminderId: rem.id, category: rem.category || 'custom' },
     };
 
     if (rem.repeat === 'daily') {
       await LocalNotifications.schedule({
-        notifications: [
-          {
-            ...base,
-            id: notifId,
-            schedule: { on: { hour, minute }, repeats: true, allowWhileIdle: true },
-          },
-        ],
+        notifications: [{ ...base, id: notifId, schedule: { on: { hour, minute }, repeats: true, allowWhileIdle: true } }],
       });
     } else if (rem.repeat === 'weekly') {
       await LocalNotifications.schedule({
-        notifications: [
-          {
-            ...base,
-            id: notifId,
-            schedule: {
-              on: { weekday: at.getDay() + 1, hour, minute },
-              repeats: true,
-              allowWhileIdle: true,
-            },
-          },
-        ],
+        notifications: [{ ...base, id: notifId, schedule: { on: { weekday: at.getDay() + 1, hour, minute }, repeats: true, allowWhileIdle: true } }],
       });
     } else if (rem.repeat === 'weekdays') {
-      // Schedule real repeating alerts for Monday (2) through Friday (6)
       await LocalNotifications.schedule({
         notifications: [2, 3, 4, 5, 6].map((weekday, idx) => ({
           ...base,
           id: notifId + idx,
-          schedule: {
-            on: { weekday, hour, minute },
-            repeats: true,
-            allowWhileIdle: true,
-          },
+          schedule: { on: { weekday, hour, minute }, repeats: true, allowWhileIdle: true },
         })),
       });
     } else {
       await LocalNotifications.schedule({
-        notifications: [
-          {
-            ...base,
-            id: notifId,
-            schedule: { at, allowWhileIdle: true },
-          },
-        ],
+        notifications: [{ ...base, id: notifId, schedule: { at, allowWhileIdle: true } }],
       });
     }
   } catch (err) {
@@ -194,27 +373,22 @@ export async function scheduleUserReminder(rem: DBReminder): Promise<number> {
 export async function scheduleSmartWaterReminders(profile: DBKoraProfile): Promise<number> {
   if (Capacitor.isNativePlatform()) {
     try {
-      const cancels = Array.from({ length: 12 }, (_, i) => ({ id: WATER_ID_BASE + i }));
-      await LocalNotifications.cancel({ notifications: cancels });
+      await LocalNotifications.cancel({
+        notifications: Array.from({ length: 12 }, (_, i) => ({ id: WATER_ID_BASE + i })),
+      });
     } catch {}
   }
-
   if (!profile.waterRemindersEnabled) return 0;
 
   const [wh, wm] = (profile.wakeTime || '07:00').split(':').map((n) => parseInt(n, 10));
   const [sh, sm] = (profile.sleepTime || '23:00').split(':').map((n) => parseInt(n, 10));
-  const safeWh = Math.max(0, Math.min(23, Number.isFinite(wh) ? wh : 7));
-  const safeWm = Math.max(0, Math.min(59, Number.isFinite(wm) ? wm : 0));
-  const safeSh = Math.max(0, Math.min(23, Number.isFinite(sh) ? sh : 23));
-  const safeSm = Math.max(0, Math.min(59, Number.isFinite(sm) ? sm : 0));
+  const startMin = (Number.isFinite(wh) ? wh : 7) * 60 + (Number.isFinite(wm) ? wm : 0) + 60;
+  let endMin = (Number.isFinite(sh) ? sh : 23) * 60 + (Number.isFinite(sm) ? sm : 0) - 60;
+  if (endMin <= startMin) endMin = startMin + 10 * 60;
 
-  const startMin = safeWh * 60 + safeWm + 45;
-  let endMin = safeSh * 60 + safeSm - 45;
-  if (endMin <= startMin) endMin = startMin + 12 * 60;
-
-  const intervalMin = Math.max(60, Math.round((profile.waterIntervalHours || 2) * 60));
+  const intervalMin = Math.max(90, Math.round((profile.waterIntervalHours || 2.5) * 60));
   const times: Array<{ hour: number; minute: number }> = [];
-  for (let t = startMin; t <= endMin && times.length < 10; t += intervalMin) {
+  for (let t = startMin; t <= endMin && times.length < 7; t += intervalMin) {
     times.push({ hour: Math.floor(t / 60) % 24, minute: t % 60 });
   }
 
@@ -222,18 +396,102 @@ export async function scheduleSmartWaterReminders(profile: DBKoraProfile): Promi
     const granted = await requestKoraNotificationPermission();
     if (granted) {
       await ensureKoraNotificationChannel();
+      await registerHeyPalActionTypes();
       await LocalNotifications.schedule({
         notifications: times.map((slot, idx) => ({
           id: WATER_ID_BASE + idx,
-          title: 'Time for water',
-          body: `Take a sip toward your ${profile.waterGoalMl} ml daily goal.`,
-          channelId: KORA_CHANNEL_ID,
+          title: 'Quick water check-in',
+          body: `Tap below to log toward your ${formatLitres(profile.waterGoalMl || 2500)} goal.`,
+          channelId: AUTO_LOG_CHANNEL_ID,
+          actionTypeId: 'ACTION_WATER',
           schedule: { on: { hour: slot.hour, minute: slot.minute }, repeats: true, allowWhileIdle: true },
         })),
       });
     }
   }
   return times.length;
+}
+
+/**
+ * Automatic daily check-ins (mood 3x/day, steps 1x/day, morning sleep check)
+ * with direct one-tap logging buttons — zero manual setup required!
+ */
+export async function scheduleAutoDailyCheckIns(profile: DBKoraProfile): Promise<void> {
+  if (!Capacitor.isNativePlatform()) return;
+  const granted = await requestKoraNotificationPermission();
+  if (!granted) return;
+
+  try {
+    await LocalNotifications.cancel({
+      notifications: [
+        { id: AUTO_MOOD_ID_BASE },
+        { id: AUTO_MOOD_ID_BASE + 1 },
+        { id: AUTO_MOOD_ID_BASE + 2 },
+        { id: AUTO_STEPS_ID_BASE },
+        { id: AUTO_SLEEP_CHECK_ID },
+      ],
+    });
+  } catch {}
+
+  await ensureKoraNotificationChannel();
+  await registerHeyPalActionTypes();
+
+  const [wh, wm] = (profile.wakeTime || '07:00').split(':').map((n) => parseInt(n, 10));
+  const [sh, sm] = (profile.sleepTime || '23:00').split(':').map((n) => parseInt(n, 10));
+  const wakeMin = (Number.isFinite(wh) ? wh : 7) * 60 + (Number.isFinite(wm) ? wm : 0);
+  const sleepMin = (Number.isFinite(sh) ? sh : 23) * 60 + (Number.isFinite(sm) ? sm : 0);
+  const span = sleepMin > wakeMin ? sleepMin - wakeMin : 960;
+
+  const atMin = (m: number) => ({
+    hour: Math.floor(((m % 1440) + 1440) % 1440 / 60),
+    minute: ((m % 1440) + 1440) % 60,
+  });
+
+  const goals = profile.primaryGoals || ['health', 'focus', 'wellness'];
+  const batch: any[] = [];
+
+  if (goals.includes('wellness')) {
+    const slots = [
+      { id: AUTO_MOOD_ID_BASE, label: 'Morning check-in', time: atMin(wakeMin + Math.round(span * 0.15)) },
+      { id: AUTO_MOOD_ID_BASE + 1, label: 'Afternoon check-in', time: atMin(wakeMin + Math.round(span * 0.5)) },
+      { id: AUTO_MOOD_ID_BASE + 2, label: 'Evening check-in', time: atMin(wakeMin + Math.round(span * 0.82)) },
+    ];
+    for (const s of slots) {
+      batch.push({
+        id: s.id,
+        title: s.label,
+        body: 'Tap to log how you feel without opening HeyPal.',
+        channelId: AUTO_LOG_CHANNEL_ID,
+        actionTypeId: 'ACTION_MOOD',
+        schedule: { on: s.time, repeats: true, allowWhileIdle: true },
+      });
+    }
+  }
+
+  if (goals.includes('health')) {
+    batch.push({
+      id: AUTO_SLEEP_CHECK_ID,
+      title: 'How was your sleep?',
+      body: 'Quick one-tap sleep log for today.',
+      channelId: AUTO_LOG_CHANNEL_ID,
+      actionTypeId: 'ACTION_SLEEP',
+      schedule: { on: atMin(wakeMin + 25), repeats: true, allowWhileIdle: true },
+    });
+    batch.push({
+      id: AUTO_STEPS_ID_BASE,
+      title: 'Afternoon walk check-in',
+      body: 'Add steps right from this notification.',
+      channelId: AUTO_LOG_CHANNEL_ID,
+      actionTypeId: 'ACTION_STEPS',
+      schedule: { on: atMin(wakeMin + Math.round(span * 0.65)), repeats: true, allowWhileIdle: true },
+    });
+  }
+
+  if (batch.length > 0) {
+    try {
+      await LocalNotifications.schedule({ notifications: batch });
+    } catch {}
+  }
 }
 
 export async function scheduleSleepWindDown(profile: DBKoraProfile): Promise<void> {
@@ -243,10 +501,7 @@ export async function scheduleSleepWindDown(profile: DBKoraProfile): Promise<voi
   const granted = await requestKoraNotificationPermission();
   if (!granted) return;
 
-  const [sh, sm] = (profile.sleepTime || '23:00').split(':').map((n) => parseInt(n, 10));
-  const safeSh = Math.max(0, Math.min(23, Number.isFinite(sh) ? sh : 23));
-  const safeSm = Math.max(0, Math.min(59, Number.isFinite(sm) ? sm : 0));
-  const total = (safeSh * 60 + safeSm - 30 + 1440) % 1440;
+  const t = subtractMinutes(profile.sleepTime || '23:00', 30);
   try {
     await ensureKoraNotificationChannel();
     await LocalNotifications.schedule({
@@ -255,8 +510,8 @@ export async function scheduleSleepWindDown(profile: DBKoraProfile): Promise<voi
           id: SLEEP_WIND_DOWN_ID,
           title: 'Wind down for sleep',
           body: `Bedtime is ${profile.sleepTime || '23:00'}. Set your phone aside and rest well.`,
-          channelId: KORA_CHANNEL_ID,
-          schedule: { on: { hour: Math.floor(total / 60), minute: total % 60 }, repeats: true, allowWhileIdle: true },
+          channelId: AUTO_LOG_CHANNEL_ID,
+          schedule: { on: t, repeats: true, allowWhileIdle: true },
         },
       ],
     });
@@ -269,12 +524,10 @@ export async function scheduleMedicineReminder(med: DBMedicine): Promise<number>
   const granted = await requestKoraNotificationPermission();
   if (!granted) return notifId;
 
-  const [hh, mm] = (med.timeHHMM || '09:00').split(':').map((n) => parseInt(n, 10));
-  const hour = Math.max(0, Math.min(23, Number.isFinite(hh) ? hh : 9));
-  const minute = Math.max(0, Math.min(59, Number.isFinite(mm) ? mm : 0));
-
+  const { hour, minute } = subtractMinutes(med.timeHHMM || '09:00', 0);
   try {
     await ensureKoraNotificationChannel();
+    await registerHeyPalActionTypes();
     await cancelNotificationById(notifId);
     await LocalNotifications.schedule({
       notifications: [
@@ -282,7 +535,9 @@ export async function scheduleMedicineReminder(med: DBMedicine): Promise<number>
           id: notifId,
           title: `Medicine: ${med.name}`,
           body: `${med.dosage || 'Scheduled dose'}${med.pillsLeft <= med.lowAlertAt ? ' — low stock, refill soon' : ''}`,
-          channelId: KORA_CHANNEL_ID,
+          channelId: ALARM_CHANNEL_ID,
+          actionTypeId: 'ACTION_MEDICINE',
+          extra: { medicineId: med.id },
           schedule: { on: { hour, minute }, repeats: true, allowWhileIdle: true },
         },
       ],
@@ -303,24 +558,10 @@ export async function scheduleBillReminder(bill: DBRecurringBill): Promise<numbe
 
   const now = new Date();
   const daysThisMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
-  let target = new Date(
-    now.getFullYear(),
-    now.getMonth(),
-    Math.min(daysThisMonth, Math.max(1, bill.dueDay)),
-    9,
-    0,
-    0
-  );
+  let target = new Date(now.getFullYear(), now.getMonth(), Math.min(daysThisMonth, Math.max(1, bill.dueDay)), 9, 0, 0);
   if (target.getTime() <= now.getTime()) {
     const nextMonthDays = new Date(now.getFullYear(), now.getMonth() + 2, 0).getDate();
-    target = new Date(
-      now.getFullYear(),
-      now.getMonth() + 1,
-      Math.min(nextMonthDays, Math.max(1, bill.dueDay)),
-      9,
-      0,
-      0
-    );
+    target = new Date(now.getFullYear(), now.getMonth() + 1, Math.min(nextMonthDays, Math.max(1, bill.dueDay)), 9, 0, 0);
   }
   try {
     await ensureKoraNotificationChannel();
@@ -330,8 +571,8 @@ export async function scheduleBillReminder(bill: DBRecurringBill): Promise<numbe
         {
           id: notifId,
           title: `Bill due: ${bill.name}`,
-          body: `Amount: ${bill.amount}. Mark it paid in Bills.`,
-          channelId: KORA_CHANNEL_ID,
+          body: `Amount: ${bill.amount}.`,
+          channelId: ALARM_CHANNEL_ID,
           schedule: { at: target, allowWhileIdle: true },
         },
       ],
@@ -340,16 +581,13 @@ export async function scheduleBillReminder(bill: DBRecurringBill): Promise<numbe
   return notifId;
 }
 
-/**
- * Re-syncs all enabled alerts on app launch / resume so schedules stay accurate
- * across app updates, timezone shifts, and device restarts.
- */
 export async function rescheduleAllKoraNotifications(profile: DBKoraProfile): Promise<void> {
   if (!Capacitor.isNativePlatform()) return;
   const state = await getKoraNotificationPermissionState();
   if (state !== 'granted') return;
 
   await ensureKoraNotificationChannel();
+  await registerHeyPalActionTypes();
   const [reminders, medicines, bills] = await Promise.all([
     db.reminders.toArray().catch(() => []),
     db.medicines.toArray().catch(() => []),
@@ -357,22 +595,17 @@ export async function rescheduleAllKoraNotifications(profile: DBKoraProfile): Pr
   ]);
 
   await scheduleSmartWaterReminders(profile);
+  await scheduleAutoDailyCheckIns(profile);
   await scheduleSleepWindDown(profile);
   for (const r of reminders) {
     if (r.enabled !== false) await scheduleUserReminder(r);
   }
-  for (const m of medicines) {
-    await scheduleMedicineReminder(m);
-  }
+  for (const m of medicines) await scheduleMedicineReminder(m);
   for (const b of bills) {
     if (b.reminderEnabled) await scheduleBillReminder(b);
   }
 }
 
-/**
- * Web/PWA fallback ticker: fires due reminders if the app is open in a browser
- * (native Android uses AlarmManager via Capacitor LocalNotifications even when closed).
- */
 export async function checkDueWebReminders(firedKeys: Set<string>): Promise<Array<{ title: string; body: string }>> {
   if (Capacitor.isNativePlatform() || typeof window === 'undefined') return [];
   const now = new Date();
@@ -388,8 +621,11 @@ export async function checkDueWebReminders(firedKeys: Set<string>): Promise<Arra
   const due: Array<{ title: string; body: string }> = [];
 
   for (const r of reminders) {
-    if (r.enabled === false || r.timeHHMM !== hhmm) continue;
-    const key = `rem:${r.id}:${today}:${hhmm}`;
+    if (r.enabled === false) continue;
+    const { hour, minute } = subtractMinutes(r.timeHHMM || '09:00', r.advanceMinutes || 0);
+    const triggerHHMM = `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+    if (triggerHHMM !== hhmm) continue;
+    const key = `rem:${r.id}:${today}:${triggerHHMM}`;
     if (firedKeys.has(key)) continue;
     const matchDay =
       r.repeat === 'daily' ||
@@ -398,7 +634,10 @@ export async function checkDueWebReminders(firedKeys: Set<string>): Promise<Arra
       (r.repeat === 'weekly' && new Date(r.remindAt).getDay() === dow);
     if (!matchDay) continue;
     firedKeys.add(key);
-    due.push({ title: r.title, body: r.note || 'Scheduled reminder' });
+    due.push({
+      title: r.title,
+      body: r.advanceMinutes ? `Starts in ${r.advanceMinutes} min (${r.timeHHMM})` : r.note || 'Alarm reminder',
+    });
   }
 
   for (const m of medicines) {

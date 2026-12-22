@@ -239,6 +239,7 @@ export interface DBReminder {
   dateISO?: string;      // "YYYY-MM-DD" for 'none' repeat
   remindAt: string;      // ISO datetime
   repeat: 'none' | 'daily' | 'weekdays' | 'weekly';
+  advanceMinutes?: number; // Alarm lead time: 0 (at time), 5, 10, 15, 30, 60 min before
   category?: ReminderCategory;
   enabled?: boolean;
   note?: string;

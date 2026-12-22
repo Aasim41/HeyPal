@@ -54,7 +54,6 @@ import toast from 'react-hot-toast';
 
 const DAY_LABELS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 const GOAL_LIST: Array<{ id: 'money' | 'health' | 'focus' | 'wellness'; label: string }> = [
-  { id: 'money', label: 'Money' },
   { id: 'health', label: 'Health' },
   { id: 'focus', label: 'Focus & Tasks' },
   { id: 'wellness', label: 'Mood & Journal' },
@@ -246,8 +245,8 @@ export default function AccountPage() {
           <div className="flex items-center gap-2 text-sm font-bold text-[#3F2C21]">
             <CheckSquare className="w-4 h-4 text-[#7A543B]" /> Visible Sections
           </div>
-          <p className="text-xs text-[#8A6D57]">Only selected areas appear in Home, Life, and the bottom bar.</p>
-          <div className="grid grid-cols-2 gap-2">
+          <p className="text-xs text-[#8A6D57]">Money is always built in. Choose which extra sections appear in Home and Life.</p>
+          <div className="grid grid-cols-3 gap-2">
             {GOAL_LIST.map((g) => {
               const active = (form.primaryGoals || []).includes(g.id);
               return (
