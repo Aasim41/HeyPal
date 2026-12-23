@@ -43,6 +43,7 @@ export default function LifeHubPage() {
   const [goals, setGoals] = useState<string[]>(['money', 'health', 'focus', 'wellness']);
   const [gender, setGender] = useState<string | undefined>(undefined);
   const [cycleEnabled, setCycleEnabled] = useState(false);
+  const [isRestDay, setIsRestDay] = useState(false);
   const [stats, setStats] = useState<LifeStats>({
     waterMl: 0,
     waterGoalMl: 2500,
@@ -99,6 +100,7 @@ export default function LifeHubPage() {
     setGoals(p.primaryGoals || ['money', 'health', 'focus', 'wellness']);
     setGender(p.gender);
     setCycleEnabled(Boolean(p.periodTrackerEnabled));
+    setIsRestDay((p.restDays || []).includes(new Date().getDay()));
     setStats({
       waterMl: h.waterMl || 0,
       waterGoalMl: wGoal,
@@ -223,7 +225,7 @@ export default function LifeHubPage() {
       <header className="px-5 pt-6 pb-3 flex items-center justify-between safe-pt" data-gsap="hero">
         <div>
           <h1 className="font-display font-bold text-2xl">Life</h1>
-          <p className="text-xs text-[#8A6D57]">Your daily tools &amp; routines</p>
+          <p className="text-xs text-[#8A6D57]">{isRestDay ? 'Planned rest day — take it easy' : 'Your daily tools & routines'}</p>
         </div>
         <button
           type="button"

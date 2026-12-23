@@ -21,17 +21,22 @@ import {
 import { awardXp, ensureKoraProfile } from '@/lib/koraStore';
 import { makeNumericId, scheduleAlarmWithResult } from '@/lib/koraNotifications';
 import { subscribeDataUpdated } from '@/lib/dataEvents';
+import { executeVoiceQuickAdd } from '@/lib/voiceQuickAdd';
+import { VoiceMicButton } from '@/components/VoiceMicButton';
 import toast from 'react-hot-toast';
 
 export function FocusPanel({ initialMinutes }: { initialMinutes?: number }) {
   const [profile, setProfile] = useState<DBKoraProfile | null>(null);
   const [sessions, setSessions] = useState<DBFocusSession[]>([]);
+  const [focusStreak, setFocusStreak] = useState(0);
+  const [weekFocusMin, setWeekFocusMin] = useState(0);
   const {
     durationMin,
     secondsLeft,
     running,
     mode,
     subject,
+    screenAwake,
     setSubject,
     setPreset,
     toggleRun,
@@ -41,10 +46,31 @@ export function FocusPanel({ initialMinutes }: { initialMinutes?: number }) {
   const load = useCallback(async () => {
     const [p, s] = await Promise.all([
       ensureKoraProfile(),
-      db.focusSessions.orderBy('completedAt').reverse().limit(8).toArray().catch(() => []),
+      db.focusSessions.orderBy('completedAt').reverse().limit(100).toArray().catch(() => []),
     ]);
+    const focusOnly = s.filter((x) => x.mode === 'focus');
+    const cutoff = new Date();
+    cutoff.setDate(cutoff.getDate() - 6);
+    const cutoffISO = toLocalDateStr(cutoff);
+    const weekMins = focusOnly
+      .filter((x) => toLocalDateStr(new Date(x.completedAt)) >= cutoffISO)
+      .reduce((acc, x) => acc + x.durationMin, 0);
+
+    const activeDays = new Set(focusOnly.map((x) => toLocalDateStr(new Date(x.completedAt))));
+    let streak = 0;
+    const cursor = new Date();
+    if (!activeDays.has(toLocalDateStr(cursor))) {
+      cursor.setDate(cursor.getDate() - 1);
+    }
+    while (activeDays.has(toLocalDateStr(cursor))) {
+      streak += 1;
+      cursor.setDate(cursor.getDate() - 1);
+    }
+
     setProfile(p);
-    setSessions(s);
+    setSessions(s.slice(0, 8));
+    setWeekFocusMin(weekMins);
+    setFocusStreak(streak);
   }, []);
 
   useEffect(() => {
@@ -81,7 +107,11 @@ export function FocusPanel({ initialMinutes }: { initialMinutes?: number }) {
             {mm}:{ss}
           </p>
           <p className="text-xs text-[#8C6A5B] mt-1 font-medium">
-            {running ? 'Runs even while you switch tabs' : 'Ready when you are'}
+            {running
+              ? screenAwake
+                ? 'Screen stays awake while focusing'
+                : 'Runs even while you switch tabs'
+              : 'Ready when you are'}
           </p>
         </CircularProgress>
 
@@ -133,12 +163,17 @@ export function FocusPanel({ initialMinutes }: { initialMinutes?: number }) {
             <RotateCcw className="w-4 h-4" />
           </button>
         </div>
+        <p className="text-[11px] text-[#8C6A5B]">
+          Tip: Enable Do Not Disturb on your phone for deeper focus.
+        </p>
       </div>
 
       <div className="bg-white border border-[#EAD5C8] rounded-3xl p-4 space-y-2.5" data-gsap="card">
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-2">
           <h3 className="text-sm font-bold text-[#3F2C21]">Recent Sessions</h3>
-          <span className="text-xs text-[#9B5E3F] font-bold">Total: {profile?.totalFocusMin || 0} min</span>
+          <span className="text-[11px] text-[#9B5E3F] font-bold">
+            {focusStreak}d streak • {weekFocusMin}m this week
+          </span>
         </div>
         {sessions.length === 0 ? (
           <p className="text-xs text-[#8C6A5B]">Your completed focus sessions will show here.</p>
@@ -286,6 +321,14 @@ export function TasksHabitsPanel() {
         <form onSubmit={addTask} className="space-y-2">
           <div className="flex gap-2">
             <input value={newTask} onChange={(e) => setNewTask(e.target.value)} placeholder="Add a new task" className="flex-1 rounded-xl bg-[#F4F5F7] border border-[#D8DCE2] px-3 py-2.5 text-xs text-[#222B36] outline-none" />
+            <VoiceMicButton
+              accentColor="#3B4958"
+              onFinalText={async (text) => {
+                const res = await executeVoiceQuickAdd(text);
+                toast.success(res.message);
+                load();
+              }}
+            />
             <button type="submit" className="px-3.5 rounded-xl bg-[#3B4958] text-white active:scale-95" aria-label="Add task"><Plus className="w-4 h-4" /></button>
           </div>
           <div className="flex gap-1.5 flex-wrap">

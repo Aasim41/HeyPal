@@ -24,6 +24,7 @@ import {
   type MoneySnapshot,
 } from '@/lib/koraStore';
 import { syncKoraWidgetSnapshot } from '@/lib/koraWidgetBridge';
+import { detectRecurringExpenses, type RecurringInsight } from '@/lib/recurringDetector';
 import { appNavigate } from '@/lib/utils';
 import toast from 'react-hot-toast';
 
@@ -35,6 +36,7 @@ export default function MoneyOverviewPage() {
   const [snap, setSnap] = useState<MoneySnapshot | null>(null);
   const [recentTx, setRecentTx] = useState<DBTransaction[]>([]);
   const [categories, setCategories] = useState<Array<{ name: string; amount: number; pct: number }>>([]);
+  const [upcomingRecurring, setUpcomingRecurring] = useState<RecurringInsight[]>([]);
   const [editingBudget, setEditingBudget] = useState(false);
   const [budgetDraft, setBudgetDraft] = useState('');
   const scopeRef = useKoraGsapEntrance([Boolean(snap)]);
@@ -80,10 +82,12 @@ export default function MoneyOverviewPage() {
           pct: catSum > 0 ? Math.round((amount / catSum) * 100) : 0,
         }));
 
+      const { upcomingSoon } = detectRecurringExpenses(activeTx);
       setSnap(m);
       setBudgetDraft(String(m.monthlyBudget || ''));
       setRecentTx(activeTx.slice(0, 5));
       setCategories(topCats);
+      setUpcomingRecurring(upcomingSoon);
       syncKoraWidgetSnapshot();
     } catch {
       setSnap({
@@ -221,6 +225,23 @@ export default function MoneyOverviewPage() {
             <Receipt className="w-4 h-4 text-[#2A6B4F]" /> Full History
           </button>
         </div>
+
+        {/* Auto-Detected Upcoming Recurring Spend Warning (0–3 days out) */}
+        {upcomingRecurring.length > 0 && (
+          <section data-gsap="card" className="bg-[#FFF4E5] border border-[#ECCEA3] rounded-2xl p-3.5 space-y-1.5">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-[#9A6329]">
+              Likely Recurring Soon
+            </p>
+            {upcomingRecurring.slice(0, 2).map((item) => (
+              <div key={item.key} className="flex items-center justify-between text-xs text-[#6B3E10]">
+                <span className="font-semibold truncate pr-2">
+                  {item.merchant} • {item.daysUntil === 0 ? 'Expected today' : `In ${item.daysUntil} day${item.daysUntil > 1 ? 's' : ''}`}
+                </span>
+                <span className="font-bold shrink-0">~{cur}{item.avgAmount.toLocaleString()}</span>
+              </div>
+            ))}
+          </section>
+        )}
 
         {/* Top Categories This Month */}
         {categories.length > 0 && (

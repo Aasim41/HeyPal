@@ -5,8 +5,9 @@ import { db } from './db';
 import { ensureKoraProfile, formatLitres, getMoneySnapshot, getTodayHealthLog } from './koraStore';
 
 /**
- * Persists live Kora summary values into Capacitor Preferences (Android SharedPreferences)
- * so the native Safe-to-Spend Daily Widget can display remaining budget, water %, and top task.
+ * Persists live HeyPal summary values into Capacitor Preferences (Android SharedPreferences)
+ * so the native Concept 3 Home Screen Widget displays Safe-to-Spend, Auto Steps, Water (L),
+ * Rest Day status, and Top Task.
  */
 export async function syncKoraWidgetSnapshot(): Promise<void> {
   try {
@@ -23,6 +24,7 @@ export async function syncKoraWidgetSnapshot(): Promise<void> {
       100,
       Math.round((health.waterMl / Math.max(1, profile.waterGoalMl || 2500)) * 100)
     );
+    const restDay = (profile.restDays || []).includes(new Date().getDay());
 
     await Preferences.set({
       key: 'kora_widget_data',
@@ -31,7 +33,9 @@ export async function syncKoraWidgetSnapshot(): Promise<void> {
         todaySpent: `${money.currency}${money.todaySpent}`,
         waterText: `${waterPct}%`,
         waterMl: formatLitres(health.waterMl),
-        topTask: openTask?.title || 'All tasks done',
+        stepsText: (health.steps || 0).toLocaleString(),
+        topTask: restDay ? 'Rest day — take it easy' : openTask?.title || 'All tasks done',
+        restDay,
         updatedAt: new Date().toISOString(),
       }),
     });

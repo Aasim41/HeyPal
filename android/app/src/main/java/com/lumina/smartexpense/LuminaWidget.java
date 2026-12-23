@@ -17,34 +17,37 @@ public class LuminaWidget extends AppWidgetProvider {
         SharedPreferences prefs = context.getSharedPreferences("CapacitorStorage", Context.MODE_PRIVATE);
         String koraJson = prefs.getString("kora_widget_data", null);
 
-        String displayBudget = "₹--";
-        String displayWater = "0% water";
-        String displayTask = "Open Kora to set a task";
+        String displayBudget = "₹0";
+        String displayWater = "0 L";
+        String displaySteps = "0";
+        String displayTask = "All tasks done";
+        String displayHeader = "HeyPal";
 
         if (koraJson != null && !koraJson.isEmpty()) {
             try {
                 JSONObject obj = new JSONObject(koraJson);
-                displayBudget = obj.optString("remainingBudget", "₹--");
-                displayWater = obj.optString("waterText", "0%") + " water";
+                displayBudget = obj.optString("remainingBudget", "₹0");
+                String waterL = obj.optString("waterMl", "");
+                displayWater = !waterL.isEmpty() ? waterL : obj.optString("waterText", "0%");
+                displaySteps = obj.optString("stepsText", "0");
                 displayTask = obj.optString("topTask", "All tasks done");
+                if (obj.optBoolean("restDay", false)) {
+                    displayHeader = "HeyPal • Rest Day";
+                }
             } catch (Exception ignored) {
-            }
-        } else {
-            String remainingStr = prefs.getString("remaining_budget", "0");
-            try {
-                displayBudget = "₹" + Math.round(Float.parseFloat(remainingStr));
-            } catch (NumberFormatException ignored) {
             }
         }
 
         RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.lumina_widget);
+        views.setTextViewText(R.id.widget_title, displayHeader);
         views.setTextViewText(R.id.widget_budget_text, displayBudget);
         views.setTextViewText(R.id.widget_streak_text, displayWater);
+        views.setTextViewText(R.id.widget_steps_text, displaySteps);
         views.setTextViewText(R.id.widget_budget_label, displayTask);
 
-        views.setOnClickPendingIntent(R.id.widget_add_button, createShortcutIntent(context, "https://localhost/?action=add", 0));
-        views.setOnClickPendingIntent(R.id.widget_quick_20_button, createShortcutIntent(context, "https://localhost/?action=add&amount=20", 2));
-        views.setOnClickPendingIntent(R.id.widget_quick_50_button, createShortcutIntent(context, "https://localhost/?action=add&amount=50", 3));
+        views.setOnClickPendingIntent(R.id.widget_focus_button, createShortcutIntent(context, "https://localhost/life/focus/", 10));
+        views.setOnClickPendingIntent(R.id.widget_water_button, createShortcutIntent(context, "https://localhost/life/health/", 11));
+        views.setOnClickPendingIntent(R.id.widget_chat_button, createShortcutIntent(context, "https://localhost/chat/", 12));
 
         Intent mainIntent = new Intent(context, MainActivity.class);
         mainIntent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);

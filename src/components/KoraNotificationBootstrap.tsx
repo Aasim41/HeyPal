@@ -16,7 +16,19 @@ import {
 } from '@/lib/koraNotifications';
 import { syncPhoneStepsToHealthLog } from '@/lib/nativeStepCounter';
 import { syncKoraWidgetSnapshot } from '@/lib/koraWidgetBridge';
+import { appNavigate } from '@/lib/utils';
 import toast from 'react-hot-toast';
+
+const SHORTCUT_ROUTES = ['/life/focus/', '/life/health/', '/life/reminders/', '/chat/', '/money/', '/life/tasks/', '/life/planner/'];
+
+function routeFromDeepLink(url?: string | null): void {
+  if (!url) return;
+  try {
+    const parsed = new URL(url);
+    const matched = SHORTCUT_ROUTES.find((r) => parsed.pathname.startsWith(r.replace(/\/$/, '')));
+    if (matched) appNavigate(matched);
+  } catch {}
+}
 
 const PROMPTED_NOTIF_KEY = 'heypal_notif_prompted_v2';
 const PROMPTED_STEPS_KEY = 'heypal_steps_prompted_v1';
@@ -81,7 +93,16 @@ export function KoraNotificationBootstrap() {
 
     let appStateSub: any = null;
     let actionSub: any = null;
+    let urlSub: any = null;
     if (Capacitor.isNativePlatform()) {
+      CapApp.getLaunchUrl().then((res) => routeFromDeepLink(res?.url)).catch(() => {});
+
+      CapApp.addListener('appUrlOpen', ({ url }) => {
+        routeFromDeepLink(url);
+      }).then((sub) => {
+        urlSub = sub;
+      }).catch(() => {});
+
       CapApp.addListener('appStateChange', ({ isActive }) => {
         if (isActive) sync(false);
       }).then((sub) => {
@@ -109,6 +130,7 @@ export function KoraNotificationBootstrap() {
       window.clearInterval(ticker);
       if (appStateSub?.remove) appStateSub.remove().catch(() => {});
       if (actionSub?.remove) actionSub.remove().catch(() => {});
+      if (urlSub?.remove) urlSub.remove().catch(() => {});
     };
   }, []);
 

@@ -55,6 +55,8 @@ import {
 } from '@/lib/db';
 import { getProactiveFollowUp } from '@/lib/koraCompanionEngine';
 import { emitDataUpdated, subscribeDataUpdated } from '@/lib/dataEvents';
+import { executeVoiceQuickAdd } from '@/lib/voiceQuickAdd';
+import { VoiceMicButton } from '@/components/VoiceMicButton';
 import { appNavigate } from '@/lib/utils';
 import toast from 'react-hot-toast';
 
@@ -230,10 +232,11 @@ export default function KoraHomePage() {
   const habitsDone = habits.filter((h) => h.completedDates?.includes(today)).length;
   const habitsPct = habits.length > 0 ? Math.round((habitsDone / habits.length) * 100) : 0;
   const tasksPct = totalTasksCount > 0 ? Math.round((doneTasksCount / totalTasksCount) * 100) : 100;
+  const isRestDay = (profile.restDays || []).includes(now.getDay());
 
   const scoreParts: number[] = [];
   if (goals.includes('health')) scoreParts.push(waterPct, stepPct);
-  scoreParts.push(tasksPct, habitsPct);
+  if (!isRestDay) scoreParts.push(tasksPct, habitsPct);
   if (goals.includes('wellness')) scoreParts.push(currentSlotLogged ? 100 : 0);
   const dailyScore = scoreParts.length ? Math.round(scoreParts.reduce((a, b) => a + b, 0) / scoreParts.length) : 0;
 
@@ -256,9 +259,12 @@ export default function KoraHomePage() {
         }).cyclePhase
       : null;
 
-  let companionMsg = `Everything looks calm, ${firstName}. Take today at your own pace.`;
+  let companionMsg = isRestDay
+    ? `Planned rest day, ${firstName}. Tasks and habits are paused — recharge gently.`
+    : `Everything looks calm, ${firstName}. Take today at your own pace.`;
   if (tapLine) companionMsg = tapLine;
   else if (proactiveLine) companionMsg = proactiveLine;
+  else if (isRestDay) companionMsg = `Planned rest day, ${firstName}. Tasks and habits are paused — recharge gently.`;
   else if (goals.includes('health') && waterPct < 50) companionMsg = `You're at ${formatLitres(waterMl)} of ${formatLitres(waterGoal)} water. Quick sip?`;
   else if (goals.includes('focus') && openTasks.length > 0) companionMsg = `Next up: "${openTasks[0].title}".`;
   else if (femaleCycle) companionMsg = `${femaleCycle.phase} phase (Day ${femaleCycle.dayOfCycle}): ${femaleCycle.tip}`;
@@ -273,7 +279,7 @@ export default function KoraHomePage() {
         <div className="flex items-center gap-2">
           <span className="font-display font-bold text-lg text-[#3F2C21]">HeyPal</span>
           <span className="px-2 py-0.5 rounded-full bg-[#EFE4D8] text-[10px] font-bold text-[#7A543B]">
-            {dateTag}
+            {isRestDay ? 'Rest Day' : dateTag}
           </span>
         </div>
         <div className="flex items-center gap-2 shrink-0">
@@ -533,18 +539,29 @@ export default function KoraHomePage() {
 
         {/* UP NEXT TASKS (Max 3, clean & calm) */}
         <section data-gsap="card" className="bg-white border border-[#E5D8C9] rounded-3xl p-4 space-y-2.5">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             <h2 className="text-xs font-bold text-[#3F2C21] flex items-center gap-1.5">
               <CheckSquare className="w-3.5 h-3.5 text-[#3B628A]" />
               Up Next
             </h2>
-            <button
-              type="button"
-              onClick={() => appNavigate('/life/tasks/')}
-              className="text-[11px] font-bold text-[#3B628A] flex items-center gap-0.5"
-            >
-              {openTasks.length > 0 ? 'All tasks' : 'Add task'} <ChevronRight className="w-3.5 h-3.5" />
-            </button>
+            <div className="flex items-center gap-2">
+              <VoiceMicButton
+                accentColor="#3B628A"
+                className="!w-7 !h-7"
+                onFinalText={async (text) => {
+                  const res = await executeVoiceQuickAdd(text);
+                  toast.success(res.message);
+                  loadAll();
+                }}
+              />
+              <button
+                type="button"
+                onClick={() => appNavigate('/life/tasks/')}
+                className="text-[11px] font-bold text-[#3B628A] flex items-center gap-0.5"
+              >
+                {openTasks.length > 0 ? 'All tasks' : 'Add task'} <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
           </div>
           {openTasks.length === 0 ? (
             <p className="text-xs text-[#8A6D57]">

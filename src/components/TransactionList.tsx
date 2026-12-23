@@ -12,6 +12,7 @@ import { Spinner } from './ui/Spinner';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useHorizontalSwipe } from '@/hooks/useHorizontalSwipe';
 import { soundFX } from '@/lib/soundFx';
+import { detectRecurringExpenses } from '@/lib/recurringDetector';
 
 const PAGE_SIZE = 60;
 const TYPE_TAB_ORDER: Array<'all' | 'debit' | 'credit'> = ['all', 'debit', 'credit'];
@@ -66,6 +67,7 @@ const CategoryIcon = ({ category, className, isCredit }: { category: string; cla
 interface TransactionRowProps {
   txn: Transaction;
   isCredit: boolean;
+  isRecurring: boolean;
   isEditing: boolean;
   isUpdating: boolean;
   onToggleEdit: (id: string) => void;
@@ -78,6 +80,7 @@ interface TransactionRowProps {
 const TransactionRow = memo(function TransactionRow({
   txn,
   isCredit,
+  isRecurring,
   isEditing,
   isUpdating,
   onToggleEdit,
@@ -112,18 +115,25 @@ const TransactionRow = memo(function TransactionRow({
             <p className="font-medium text-[13px] text-white truncate leading-tight">
               {txn.merchant_clean}
             </p>
-            {!hideCategoryLabel && (
-              <span
-                className="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium transition-opacity group-hover:opacity-90"
-                style={
-                  isCredit
-                    ? { backgroundColor: 'rgba(16, 185, 129, 0.14)', color: '#6ee7b7' }
-                    : { backgroundColor: `${catColor}1a`, color: catColor }
-                }
-              >
-                {txn.category}
-              </span>
-            )}
+            <div className="mt-1 flex items-center gap-1.5 flex-wrap">
+              {!hideCategoryLabel && (
+                <span
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium transition-opacity group-hover:opacity-90"
+                  style={
+                    isCredit
+                      ? { backgroundColor: 'rgba(16, 185, 129, 0.14)', color: '#6ee7b7' }
+                      : { backgroundColor: `${catColor}1a`, color: catColor }
+                  }
+                >
+                  {txn.category}
+                </span>
+              )}
+              {isRecurring && !isCredit && (
+                <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#FFF4E5] text-[#9A6329] border border-[#ECCEA3]">
+                  Likely recurring
+                </span>
+              )}
+            </div>
           </div>
         </button>
 
@@ -318,6 +328,8 @@ export function TransactionList({ transactions, onUpdate, onDelete, loading }: T
   useEffect(() => {
     setVisibleLimit(PAGE_SIZE);
   }, [filterType, onlyUncategorized, searchQuery, sortBy, dateRange, minAmount, maxAmount]);
+
+  const recurringTxIds = useMemo(() => detectRecurringExpenses(transactions).recurringTxIds, [transactions]);
 
   const stats = useMemo(() => {
     let totalOutflow = 0;
@@ -629,6 +641,7 @@ export function TransactionList({ transactions, onUpdate, onDelete, loading }: T
                         key={txn.id}
                         txn={txn}
                         isCredit={isTxnCredit(txn)}
+                        isRecurring={recurringTxIds.has(txn.id)}
                         isEditing={editingId === txn.id}
                         isUpdating={updatingId === txn.id}
                         onToggleEdit={handleToggleEdit}

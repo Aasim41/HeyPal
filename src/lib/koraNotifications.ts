@@ -15,6 +15,7 @@ import {
 import { addWater, awardXp, formatLitres } from './koraStore';
 import { syncKoraWidgetSnapshot } from './koraWidgetBridge';
 import { emitDataUpdated } from './dataEvents';
+import { detectRecurringExpenses } from './recurringDetector';
 
 // v2 channel IDs replace earlier channels that had invalid sound: 'default'
 // (Capacitor resolves any non-empty sound string to res/raw/<name>, breaking Android channels).
@@ -23,6 +24,7 @@ export const AUTO_LOG_CHANNEL_ID = 'heypal_auto_logs_v2';
 const LEGACY_CHANNEL_IDS = ['heypal_alarms', 'heypal_auto_logs'];
 
 const STAGGERED_BASE_ID = 8100; // Reserves 8100..8129 for silent background personalized flow
+const RECURRING_BASE_ID = 8200; // Reserves 8200..8229 for auto-detected recurring expense warnings
 
 // Attach both monochrome status-bar badge (smallIcon) and full-color Concept 3 app icon (largeIcon)
 const NOTIF_ICON_PROPS = {
@@ -492,6 +494,7 @@ export async function scheduleStaggeredDailyFlow(profile: DBKoraProfile): Promis
   const stepGoal = profile.stepGoal || 8000;
   const roleCopy = getRoleFocusLine(profile);
   const goals = profile.primaryGoals || ['money', 'health', 'focus', 'wellness'];
+  const isRestDay = (profile.restDays || []).includes(new Date().getDay());
   const today = todayISO();
 
   // Pull today's live metrics so the end-of-day summary notification shows real numbers
@@ -567,25 +570,26 @@ export async function scheduleStaggeredDailyFlow(profile: DBKoraProfile): Promis
   }
 
   // Automatic features (Steps, Sleep, digital Expenses) intentionally have NO logging notifications.
+  // On planned Rest Days, skip routine wrap-up nudges and keep tone calm and gentle.
   const slots: SlotSpec[] = [
     {
       offsetMin: 25,
       title: 'Morning check-in',
       body: roleCopy.morn,
       actionTypeId: 'ACTION_ROUTINE_MORN',
-      enabled: goals.includes('focus') || goals.includes('wellness'),
+      enabled: !isRestDay && (goals.includes('focus') || goals.includes('wellness')),
     },
     {
       offsetMin: Math.round(span * 0.14),
-      title: `Hydration start, ${firstName}`,
-      body: `Tap to log your first glass toward ${waterGoalText}.`,
+      title: isRestDay ? `Easy morning, ${firstName}` : `Hydration start, ${firstName}`,
+      body: isRestDay ? `Rest day — sip water at your own pace (${waterGoalText}).` : `Tap to log your first glass toward ${waterGoalText}.`,
       actionTypeId: 'ACTION_WATER',
       enabled: goals.includes('health'),
     },
     {
       offsetMin: Math.round(span * 0.27),
       title: 'Morning mood',
-      body: `How are you feeling this morning, ${firstName}?`,
+      body: isRestDay ? `Hope your rest day started calmly, ${firstName}.` : `How are you feeling this morning, ${firstName}?`,
       actionTypeId: 'ACTION_MOOD',
       enabled: goals.includes('wellness'),
     },
@@ -601,7 +605,7 @@ export async function scheduleStaggeredDailyFlow(profile: DBKoraProfile): Promis
       title: 'Afternoon mood',
       body: 'Quick one-tap check — no need to open the app.',
       actionTypeId: 'ACTION_MOOD',
-      enabled: goals.includes('wellness'),
+      enabled: !isRestDay && goals.includes('wellness'),
     },
     {
       offsetMin: Math.round(span * 0.69),
@@ -615,7 +619,7 @@ export async function scheduleStaggeredDailyFlow(profile: DBKoraProfile): Promis
       title: 'Evening water',
       body: `Final nudge toward ${waterGoalText} before bedtime.`,
       actionTypeId: 'ACTION_WATER',
-      enabled: goals.includes('health'),
+      enabled: !isRestDay && goals.includes('health'),
     },
     {
       offsetMin: Math.max(70, span - 95),
@@ -629,7 +633,7 @@ export async function scheduleStaggeredDailyFlow(profile: DBKoraProfile): Promis
       title: 'Night wrap-up',
       body: roleCopy.night,
       actionTypeId: 'ACTION_ROUTINE_NIGHT',
-      enabled: goals.includes('focus') || goals.includes('wellness'),
+      enabled: !isRestDay && (goals.includes('focus') || goals.includes('wellness')),
     },
     {
       offsetMin: Math.max(15, span - 20),
@@ -784,6 +788,36 @@ export async function rescheduleAllKoraNotifications(profile: DBKoraProfile): Pr
   for (const m of medicines) await scheduleMedicineWithResult(m);
   for (const b of bills) {
     if (b.reminderEnabled) await scheduleBillReminder(b);
+  }
+
+  // Schedule quiet heads-up warnings 2 days before auto-detected recurring charges
+  try {
+    await LocalNotifications.cancel({
+      notifications: Array.from({ length: 30 }, (_, i) => ({ id: RECURRING_BASE_ID + i })),
+    });
+    const allTx = await db.transactions.toArray().catch(() => []);
+    const { insights } = detectRecurringExpenses(allTx);
+    const curSym =
+      profile.currency === 'USD' ? '$' : profile.currency === 'EUR' ? '€' : profile.currency === 'GBP' ? '£' : profile.currency === 'AED' ? 'AED ' : '₹';
+    const warnable = insights.filter((i) => i.daysUntil >= 2 && i.daysUntil <= 30).slice(0, 15);
+    if (warnable.length > 0) {
+      await LocalNotifications.schedule({
+        notifications: warnable.map((item, idx) => {
+          const [y, m, d] = item.nextExpectedDate.split('-').map((n) => parseInt(n, 10));
+          const fireAt = new Date(y, m - 1, d - 2, 10, 0, 0, 0);
+          return {
+            id: RECURRING_BASE_ID + idx,
+            ...NOTIF_ICON_PROPS,
+            title: `Upcoming charge: ${item.merchant}`,
+            body: `Expected in 2 days (~${curSym}${item.avgAmount.toLocaleString()}).`,
+            channelId: AUTO_LOG_CHANNEL_ID,
+            schedule: { at: fireAt, allowWhileIdle: true },
+          };
+        }),
+      });
+    }
+  } catch (err) {
+    console.warn('Recurring charge alert scheduling skipped:', err);
   }
 }
 

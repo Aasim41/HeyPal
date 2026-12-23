@@ -25,6 +25,7 @@ interface FocusCtx {
   running: boolean;
   mode: 'focus' | 'break';
   subject: string;
+  screenAwake: boolean;
   setSubject: (s: string) => void;
   setPreset: (mins: number, nextMode: 'focus' | 'break') => void;
   toggleRun: () => void;
@@ -66,8 +67,10 @@ export function KoraFocusProvider({ children }: { children: React.ReactNode }) {
   const [running, setRunning] = useState(false);
   const [mode, setMode] = useState<'focus' | 'break'>('focus');
   const [subject, setSubjectState] = useState('');
+  const [screenAwake, setScreenAwake] = useState(false);
   const endTimeRef = useRef<number | null>(null);
   const completedRef = useRef(false);
+  const wakeLockRef = useRef<any>(null);
 
   const finishSession = useCallback(async (mins: number, finishedMode: 'focus' | 'break', subj: string) => {
     if (completedRef.current) return;
@@ -132,6 +135,56 @@ export function KoraFocusProvider({ children }: { children: React.ReactNode }) {
       })
       .catch(() => {});
   }, [finishSession]);
+
+  // Keep screen gently awake via Web Wake Lock API during active Focus sessions
+  useEffect(() => {
+    const shouldHold = running && mode === 'focus';
+    let cancelled = false;
+
+    const release = async () => {
+      try {
+        if (wakeLockRef.current) {
+          await wakeLockRef.current.release();
+          wakeLockRef.current = null;
+        }
+      } catch {}
+      if (!cancelled) setScreenAwake(false);
+    };
+
+    const acquire = async () => {
+      if (!shouldHold || typeof navigator === 'undefined' || !('wakeLock' in navigator)) {
+        await release();
+        return;
+      }
+      try {
+        const sentinel = await (navigator as any).wakeLock.request('screen');
+        if (cancelled) {
+          sentinel.release().catch(() => {});
+          return;
+        }
+        wakeLockRef.current = sentinel;
+        setScreenAwake(true);
+        sentinel.addEventListener?.('release', () => {
+          if (!cancelled) setScreenAwake(false);
+        });
+      } catch {
+        if (!cancelled) setScreenAwake(false);
+      }
+    };
+
+    acquire();
+
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible' && shouldHold) acquire();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+
+    return () => {
+      cancelled = true;
+      document.removeEventListener('visibilitychange', onVisibility);
+      release();
+    };
+  }, [running, mode]);
 
   // Accurate wall-clock tick while running
   useEffect(() => {
@@ -215,7 +268,7 @@ export function KoraFocusProvider({ children }: { children: React.ReactNode }) {
 
   return (
     <KoraFocusContext.Provider
-      value={{ durationMin, secondsLeft, running, mode, subject, setSubject, setPreset, toggleRun, reset }}
+      value={{ durationMin, secondsLeft, running, mode, subject, screenAwake, setSubject, setPreset, toggleRun, reset }}
     >
       {showFloatingBar && (
         <div

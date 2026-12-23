@@ -1,26 +1,47 @@
 <?xml version="1.0" encoding="utf-8"?>
 <shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
     <shortcut
-        android:shortcutId="log_expense"
+        android:shortcutId="start_focus"
         android:enabled="true"
-        android:icon="@drawable/ic_shortcut_add"
-        android:shortcutShortLabel="@string/shortcut_add">
+        android:icon="@drawable/heypal_notif_icon"
+        android:shortcutShortLabel="@string/shortcut_focus">
         <intent
             android:action="android.intent.action.VIEW"
-            android:targetPackage="com.lumina.smartexpense"
+            android:targetPackage="com.heypal.app"
             android:targetClass="com.lumina.smartexpense.MainActivity"
-            android:data="https://localhost/?action=add" />
+            android:data="https://localhost/life/focus/" />
     </shortcut>
     <shortcut
-        android:shortcutId="quick_log_20"
+        android:shortcutId="open_chat"
         android:enabled="true"
-        android:icon="@drawable/ic_shortcut_add"
-        android:shortcutShortLabel="@string/shortcut_quick_20">
+        android:icon="@drawable/heypal_notif_icon"
+        android:shortcutShortLabel="@string/shortcut_chat">
         <intent
             android:action="android.intent.action.VIEW"
-            android:targetPackage="com.lumina.smartexpense"
+            android:targetPackage="com.heypal.app"
             android:targetClass="com.lumina.smartexpense.MainActivity"
-            android:data="https://localhost/?action=add&amp;amount=20" />
+            android:data="https://localhost/chat/" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="add_water"
+        android:enabled="true"
+        android:icon="@drawable/heypal_notif_icon"
+        android:shortcutShortLabel="@string/shortcut_water">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.heypal.app"
+            android:targetClass="com.lumina.smartexpense.MainActivity"
+            android:data="https://localhost/life/health/" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="new_alarm"
+        android:enabled="true"
+        android:icon="@drawable/heypal_notif_icon"
+        android:shortcutShortLabel="@string/shortcut_alarm">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.heypal.app"
+            android:targetClass="com.lumina.smartexpense.MainActivity"
+            android:data="https://localhost/life/reminders/" />
     </shortcut>
 </shortcuts>
-
