@@ -9,6 +9,10 @@ import {
   BookOpen,
   Flame,
   Plus,
+  CheckSquare,
+  ChevronRight,
+  CalendarClock,
+  Bell,
   Droplets,
   Check,
   Smile,
@@ -50,7 +54,7 @@ import {
   type KoraMoodState,
 } from '@/lib/db';
 import { getProactiveFollowUp } from '@/lib/koraCompanionEngine';
-import { subscribeDataUpdated } from '@/lib/dataEvents';
+import { emitDataUpdated, subscribeDataUpdated } from '@/lib/dataEvents';
 import { appNavigate } from '@/lib/utils';
 import toast from 'react-hot-toast';
 
@@ -75,6 +79,16 @@ function moodColorByScore(score: number): string {
   if (score === 3) return '#2E6FA3';
   return '#824B7C';
 }
+
+const DAILY_LINES = [
+  'Small consistent days shape big years.',
+  'Finish one calm thing before opening the next.',
+  'Rest is part of progress, not a pause from it.',
+  'Your pace today is enough.',
+  'Clear plans keep a quiet mind.',
+  'Notice one thing that went right today.',
+  'Steady habits beat intense sprints.',
+];
 
 const COMPANION_TAPS = [
   'Right here with you. Keep going at your pace.',
@@ -219,7 +233,7 @@ export default function KoraHomePage() {
 
   const scoreParts: number[] = [];
   if (goals.includes('health')) scoreParts.push(waterPct, stepPct);
-  if (goals.includes('focus')) scoreParts.push(tasksPct, habitsPct);
+  scoreParts.push(tasksPct, habitsPct);
   if (goals.includes('wellness')) scoreParts.push(currentSlotLogged ? 100 : 0);
   const dailyScore = scoreParts.length ? Math.round(scoreParts.reduce((a, b) => a + b, 0) / scoreParts.length) : 0;
 
@@ -444,30 +458,28 @@ export default function KoraHomePage() {
             </div>
           )}
 
-          {goals.includes('focus') && (
-            <div
-              onClick={() => appNavigate('/life/focus/')}
-              role="button"
-              tabIndex={0}
-              className="bg-[#FDF3EC] border border-[#ECCEB9] rounded-3xl p-3.5 space-y-2.5 cursor-pointer active:scale-[0.98]"
-            >
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-bold text-[#B56338] flex items-center gap-1"><Timer className="w-3.5 h-3.5" /> Focus</span>
-                <span className="px-2 py-0.5 rounded-full bg-[#B56338] text-white text-[10px] font-bold">
-                  {profile.defaultFocusMin || 25}m
-                </span>
-              </div>
-              <div>
-                <p className="font-display font-bold text-lg text-[#422616] leading-none">
-                  {openTasks.length ? `${openTasks.length} open` : 'Clear'}
-                </p>
-                <p className="text-[10px] text-[#8C5E44] mt-1">{todayFocusMin} min today</p>
-              </div>
-              <div className="h-1.5 rounded-full bg-[#F1DECE] overflow-hidden">
-                <div className="h-full rounded-full bg-[#B56338] transition-all duration-300" style={{ width: `${tasksPct}%` }} />
-              </div>
+          <div
+            onClick={() => appNavigate('/life/focus/')}
+            role="button"
+            tabIndex={0}
+            className="bg-[#FDF3EC] border border-[#ECCEB9] rounded-3xl p-3.5 space-y-2.5 cursor-pointer active:scale-[0.98]"
+          >
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-bold text-[#B56338] flex items-center gap-1"><Timer className="w-3.5 h-3.5" /> Focus</span>
+              <span className="px-2 py-0.5 rounded-full bg-[#B56338] text-white text-[10px] font-bold">
+                {profile.defaultFocusMin || 25}m
+              </span>
             </div>
-          )}
+            <div>
+              <p className="font-display font-bold text-lg text-[#422616] leading-none">
+                {openTasks.length ? `${openTasks.length} open` : 'Clear'}
+              </p>
+              <p className="text-[10px] text-[#8C5E44] mt-1">{todayFocusMin} min today</p>
+            </div>
+            <div className="h-1.5 rounded-full bg-[#F1DECE] overflow-hidden">
+              <div className="h-full rounded-full bg-[#B56338] transition-all duration-300" style={{ width: `${tasksPct}%` }} />
+            </div>
+          </div>
         </div>
 
         {/* 3x DAILY COLOR-CODED MOOD CHECK-IN */}
@@ -519,6 +531,48 @@ export default function KoraHomePage() {
           </section>
         )}
 
+        {/* UP NEXT TASKS (Max 3, clean & calm) */}
+        <section data-gsap="card" className="bg-white border border-[#E5D8C9] rounded-3xl p-4 space-y-2.5">
+          <div className="flex items-center justify-between">
+            <h2 className="text-xs font-bold text-[#3F2C21] flex items-center gap-1.5">
+              <CheckSquare className="w-3.5 h-3.5 text-[#3B628A]" />
+              Up Next
+            </h2>
+            <button
+              type="button"
+              onClick={() => appNavigate('/life/tasks/')}
+              className="text-[11px] font-bold text-[#3B628A] flex items-center gap-0.5"
+            >
+              {openTasks.length > 0 ? 'All tasks' : 'Add task'} <ChevronRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+          {openTasks.length === 0 ? (
+            <p className="text-xs text-[#8A6D57]">
+              Your task list is clear. Add a priority or start a {profile.defaultFocusMin || 25}-minute focus session.
+            </p>
+          ) : (
+            <div className="space-y-1.5">
+              {openTasks.slice(0, 3).map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={async () => {
+                    await db.tasks.update(t.id, { completed: true });
+                    await awardXp(10, 2);
+                    emitDataUpdated('tasks');
+                    toast.success(`Done: ${t.title}`);
+                    loadAll();
+                  }}
+                  className="w-full flex items-center gap-2.5 px-3 py-2 rounded-2xl bg-[#F8F5F1] border border-[#EDE3D8] text-left active:scale-[0.99]"
+                >
+                  <span className="w-4 h-4 rounded-full border-2 border-[#3B628A] shrink-0" />
+                  <span className="text-xs font-semibold text-[#3F2C21] truncate flex-1">{t.title}</span>
+                </button>
+              ))}
+            </div>
+          )}
+        </section>
+
         {/* Female-only quick cycle badge on Home */}
         {profile.gender === 'female' && profile.periodTrackerEnabled && femaleCycle && (
           <button
@@ -536,6 +590,29 @@ export default function KoraHomePage() {
             <span className="text-[11px] font-bold text-[#A84D64]">Open</span>
           </button>
         )}
+
+        {/* Calm Daily Note + Quick Shortcuts */}
+        <section data-gsap="card" className="bg-[#F4ECE2] border border-[#E3D4C5] rounded-3xl p-4 space-y-3">
+          <p className="text-xs font-medium text-[#5C4434] leading-relaxed">
+            &ldquo;{DAILY_LINES[now.getDay() % DAILY_LINES.length]}&rdquo;
+          </p>
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => appNavigate('/life/planner/')}
+              className="py-2 px-3 rounded-2xl bg-white border border-[#E3D4C5] text-[11px] font-bold text-[#7A543B] flex items-center justify-center gap-1.5 active:scale-95"
+            >
+              <CalendarClock className="w-3.5 h-3.5" /> Day Planner
+            </button>
+            <button
+              type="button"
+              onClick={() => appNavigate('/life/reminders/')}
+              className="py-2 px-3 rounded-2xl bg-white border border-[#C6E2E7] text-[11px] font-bold text-[#1E7585] flex items-center justify-center gap-1.5 active:scale-95"
+            >
+              <Bell className="w-3.5 h-3.5" /> Alarms
+            </button>
+          </div>
+        </section>
       </main>
 
       {/* CLOSE THE DAY RECAP SHEET */}

@@ -263,7 +263,8 @@ export default function OnboardingPage() {
         waistCm: gender === 'male' && waistCm ? parseFloat(waistCm) : undefined,
         lastPeriodStartDate: gender === 'female' && periodTrackerEnabled ? lastPeriodStartDate : undefined,
         cycleLengthDays: parseInt(cycleLengthDays, 10) || 28,
-        primaryGoals: Array.from(new Set([...primaryGoals.filter((g) => g !== 'focus'), 'money' as GoalId])),
+        // Keep 'money' and 'focus' built in so Focus Timer, Tasks & Planner stay available on Life & Home
+        primaryGoals: Array.from(new Set([...primaryGoals, 'money' as GoalId, 'focus' as GoalId])),
         currency,
         monthlyBudget: parseFloat(monthlyBudget) || 0,
         heightCm: hCm,
