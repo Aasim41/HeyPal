@@ -189,8 +189,8 @@ export default function AlarmsPage() {
             <ArrowLeft className="w-4 h-4" />
           </button>
           <div>
-            <h1 className="font-display font-bold text-xl text-[#1D393B]">Alarms</h1>
-            <p className="text-xs text-[#4C7072]">Rings at or before scheduled time</p>
+            <h1 className="font-display font-bold text-xl text-[#1D393B]">Reminders</h1>
+            <p className="text-xs text-[#4C7072]">Simple exact-time reminders</p>
           </div>
         </div>
         {permState === 'granted' ? (
@@ -231,13 +231,13 @@ export default function AlarmsPage() {
         <form onSubmit={handleAddAlarm} className="bg-white border border-[#CFE0E0] rounded-3xl p-4 space-y-3" data-gsap="card">
           <div className="flex items-center gap-2">
             <Bell className="w-4 h-4 text-[#2A585A]" />
-            <h2 className="text-sm font-bold text-[#1D393B]">New Alarm</h2>
+            <h2 className="text-sm font-bold text-[#1D393B]">New Reminder</h2>
           </div>
 
           <input
             value={title}
             onChange={(e) => setTitle(e.target.value)}
-            placeholder="Alarm label (e.g. Gym, Call Mom)"
+            placeholder="What should I remind you about?"
             className="w-full rounded-xl bg-[#F2F7F7] border border-[#CFE0E0] px-3.5 py-2.5 text-sm text-[#1D393B] outline-none"
           />
 
@@ -324,18 +324,18 @@ export default function AlarmsPage() {
             type="submit"
             className="w-full py-2.5 rounded-2xl bg-[#2A585A] text-white text-xs font-bold flex items-center justify-center gap-1.5 active:scale-[0.98]"
           >
-            <Plus className="w-4 h-4" /> Set Alarm
+            <Plus className="w-4 h-4" /> Set Reminder
           </button>
         </form>
 
         {/* Saved Alarms List */}
         <div className="space-y-2.5" data-gsap="card">
           <h3 className="text-xs font-bold uppercase tracking-wider text-[#4C7072] px-1">
-            Your Alarms ({alarms.length})
+            Your Reminders ({alarms.length})
           </h3>
           {alarms.length === 0 ? (
             <div className="bg-white border border-[#CFE0E0] rounded-2xl p-5 text-center text-xs text-[#4C7072]">
-              No alarms set yet. Add your first one above.
+              No reminders set yet. Add your first one above.
             </div>
           ) : (
             alarms.map((rem) => {

@@ -59,6 +59,7 @@ import {
   type KoraMoodState,
 } from '@/lib/db';
 import { getProactiveFollowUp } from '@/lib/koraCompanionEngine';
+import { computeAdaptiveSnapshot } from '@/lib/adaptiveEngine';
 import { emitDataUpdated, subscribeDataUpdated } from '@/lib/dataEvents';
 import { executeVoiceQuickAdd } from '@/lib/voiceQuickAdd';
 import { VoiceMicButton } from '@/components/VoiceMicButton';
@@ -117,6 +118,7 @@ export default function KoraHomePage() {
   const [mood, setMood] = useState<KoraMoodState>('happy');
   const [tapLine, setTapLine] = useState<string | null>(null);
   const [proactiveLine, setProactiveLine] = useState<string | null>(null);
+  const [adaptiveHint, setAdaptiveHint] = useState<string | null>(null);
   const [recapOpen, setRecapOpen] = useState(false);
   const [quickJournal, setQuickJournal] = useState('');
   const [savingJournal, setSavingJournal] = useState(false);
@@ -166,6 +168,7 @@ export default function KoraHomePage() {
     setTodayFocusMin(focusToday);
     setSlotMoods(bySlot);
     getProactiveFollowUp(p).then((fu) => setProactiveLine(fu?.text || null)).catch(() => {});
+    computeAdaptiveSnapshot().then((a) => setAdaptiveHint(a.insights.length > 0 && a.totalGoalsMet > 0 ? a.topCompanionHint : null)).catch(() => {});
     syncKoraWidgetSnapshot();
 
     const hr = new Date().getHours();
@@ -299,6 +302,7 @@ export default function KoraHomePage() {
     : `Everything looks calm, ${firstName}. Take today at your own pace.`;
   if (tapLine) companionMsg = tapLine;
   else if (proactiveLine) companionMsg = proactiveLine;
+  else if (adaptiveHint) companionMsg = adaptiveHint;
   else if (isRestDay) companionMsg = `Planned rest day, ${firstName}. Tasks and habits are paused — recharge gently.`;
   else if (goals.includes('health') && waterPct < 50) companionMsg = `You're at ${formatLitres(waterMl)} of ${formatLitres(waterGoal)} water. Quick sip?`;
   else if (goals.includes('focus') && openTasks.length > 0) companionMsg = `Next up: "${openTasks[0].title}".`;

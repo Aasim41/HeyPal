@@ -212,6 +212,8 @@ export interface DBHabit {
   bestStreak: number;
   lastDoneDate?: string;
   completedDates: string[];
+  reminderTime?: string; // "08:30" — staggered per habit
+  notifId?: number;
   created_at: string;
 }
 
@@ -284,10 +286,12 @@ export interface DBTimeBlock {
   id: string;
   date: string;          // YYYY-MM-DD
   startHour: number;     // 6..23
+  startMinute?: number;  // 0..59
   durationMin: number;   // 30 | 60 | 90 | 120
   title: string;
   category: 'work' | 'study' | 'health' | 'personal' | 'rest';
   done: boolean;
+  notifId?: number;
   created_at: string;
 }
 

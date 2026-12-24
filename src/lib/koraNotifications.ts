@@ -16,6 +16,7 @@ import { addWater, awardXp, computeLevelFromXp, formatLitres } from './koraStore
 import { syncKoraWidgetSnapshot } from './koraWidgetBridge';
 import { emitDataUpdated } from './dataEvents';
 import { detectRecurringExpenses } from './recurringDetector';
+import { suggestHabitReminderTime } from './adaptiveEngine';
 
 export const ALARM_CHANNEL_ID = 'heypal_alarms_v2';
 export const AUTO_LOG_CHANNEL_ID = 'heypal_auto_logs_v2';
@@ -23,6 +24,8 @@ const LEGACY_CHANNEL_IDS = ['heypal_alarms', 'heypal_auto_logs'];
 
 const STAGGERED_BASE_ID = 8100; // 8100..8129 fixed daily flow + sleep summary
 const RECURRING_BASE_ID = 8200; // 8200..8229 auto-detected recurring spend warnings
+const HABIT_BASE_ID = 8300;     // 8300..8349 per-habit staggered reminders
+const PLANNER_BASE_ID = 8400;   // 8400..8449 Day Planner event notifications
 
 interface NotifActionItem {
   id: string;
@@ -78,6 +81,10 @@ const ACTION_MAP: Record<string, NotifActionItem[]> = {
   ACTION_ALARM: [
     { id: 'rem_done', title: 'Done' },
     { id: 'rem_snooze', title: 'Snooze 10m' },
+  ],
+  ACTION_HABIT: [
+    { id: 'habit_done', title: 'Done' },
+    { id: 'morn_later', title: 'Later' },
   ],
 };
 
@@ -202,7 +209,24 @@ async function applyNotificationAction(actionId: string, extra: Record<string, a
     if (actionId === 'rem_done' && extra.reminderId) {
       await db.reminders.update(extra.reminderId, { completed: true });
       emitDataUpdated('reminders');
-      return 'Alarm marked done';
+      return 'Reminder marked done';
+    }
+
+    if (actionId === 'habit_done' && extra.habitId) {
+      const h = await db.habits.get(extra.habitId);
+      if (h && !h.completedDates?.includes(today)) {
+        const nextStreak = (h.streak || 0) + 1;
+        await db.habits.update(h.id, {
+          completedDates: [...(h.completedDates || []), today],
+          lastDoneDate: today,
+          streak: nextStreak,
+          bestStreak: Math.max(h.bestStreak || 0, nextStreak),
+        });
+        await awardXp(10, 2);
+        emitDataUpdated('habits');
+        return `Checked off: ${h.name}`;
+      }
+      return 'Habit already logged today';
     }
   } catch (err) {
     console.warn('Action handler failed:', err);
@@ -535,16 +559,8 @@ export async function scheduleStaggeredDailyFlow(profile: DBKoraProfile): Promis
 
   // Fixed clock times for every activity + Games & Level exploration nudges;
   // ONLY "Today's Summary" follows the user's sleep time.
+  // (Morning/Night routine checklist notifications removed since habits & planner have their own exact alerts.)
   const slots: SlotSpec[] = [
-    {
-      hour: 8,
-      minute: 30,
-      title: 'Morning check-in',
-      body: roleCopy.morn,
-      deepLink: 'https://localhost/life/planner/',
-      actionKey: 'ACTION_ROUTINE_MORN',
-      enabled: !isRestDay,
-    },
     {
       hour: 10,
       minute: 0,
@@ -623,15 +639,6 @@ export async function scheduleStaggeredDailyFlow(profile: DBKoraProfile): Promis
       deepLink: 'https://localhost/life/mind/',
       actionKey: 'ACTION_MOOD',
       enabled: true,
-    },
-    {
-      hour: 21,
-      minute: 30,
-      title: 'Night wrap-up',
-      body: roleCopy.night,
-      deepLink: 'https://localhost/life/planner/',
-      actionKey: 'ACTION_ROUTINE_NIGHT',
-      enabled: !isRestDay,
     },
     {
       hour: summaryTime.hour,
@@ -763,6 +770,83 @@ export async function scheduleBillReminder(bill: DBRecurringBill): Promise<numbe
   return notifId;
 }
 
+export async function scheduleHabitNotifications(): Promise<number> {
+  if (!Capacitor.isNativePlatform()) return 0;
+  const state = await getKoraNotificationPermissionState();
+  if (state !== 'granted') return 0;
+
+  await ensureKoraNotificationChannel();
+  await HeyPalNotif.cancelSilent({ ids: Array.from({ length: 50 }, (_, i) => HABIT_BASE_ID + i) }).catch(() => {});
+
+  const habits = await db.habits.toArray().catch(() => []);
+  if (habits.length === 0) return 0;
+
+  const usedTimes: string[] = [];
+  const payload: SilentNotifPayload[] = [];
+
+  for (let i = 0; i < habits.length && i < 40; i++) {
+    const h = habits[i];
+    let rTime = h.reminderTime;
+    if (!rTime) {
+      rTime = suggestHabitReminderTime(h.name, usedTimes);
+      await db.habits.update(h.id, { reminderTime: rTime }).catch(() => {});
+    }
+    usedTimes.push(rTime);
+    const { hour, minute } = subtractMinutes(rTime, 0);
+    payload.push({
+      id: HABIT_BASE_ID + i,
+      title: `Habit check: ${h.name}`,
+      body: h.streak > 0 ? `Keep your ${h.streak}-day streak going — tap Done right here.` : 'One tap below to check off today.',
+      channelId: AUTO_LOG_CHANNEL_ID,
+      deepLink: 'https://localhost/life/tasks/',
+      actions: ACTION_MAP.ACTION_HABIT,
+      extra: { habitId: h.id },
+      repeats: true,
+      hour,
+      minute,
+    });
+  }
+
+  await HeyPalNotif.scheduleSilent({ notifications: payload }).catch(() => {});
+  return payload.length;
+}
+
+export async function scheduleDayPlannerNotifications(): Promise<number> {
+  if (!Capacitor.isNativePlatform()) return 0;
+  const state = await getKoraNotificationPermissionState();
+  if (state !== 'granted') return 0;
+
+  await ensureKoraNotificationChannel();
+  await HeyPalNotif.cancelSilent({ ids: Array.from({ length: 50 }, (_, i) => PLANNER_BASE_ID + i) }).catch(() => {});
+
+  const blocks = await db.timeBlocks.toArray().catch(() => []);
+  const nowMs = Date.now();
+  const payload: SilentNotifPayload[] = [];
+
+  for (const b of blocks) {
+    if (b.done || !b.date) continue;
+    const [y, m, d] = b.date.split('-').map((n) => parseInt(n, 10));
+    const min = b.startMinute ?? 0;
+    const fireAt = new Date(y, (m || 1) - 1, d || 1, b.startHour, min, 0, 0).getTime();
+    if (fireAt <= nowMs + 5000) continue;
+    if (payload.length >= 45) break;
+    payload.push({
+      id: PLANNER_BASE_ID + payload.length,
+      title: `Up now: ${b.title}`,
+      body: `Scheduled ${b.category} event in Day Planner.`,
+      channelId: ALARM_CHANNEL_ID,
+      deepLink: 'https://localhost/life/planner/',
+      repeats: false,
+      atMs: fireAt,
+    });
+  }
+
+  if (payload.length > 0) {
+    await HeyPalNotif.scheduleSilent({ notifications: payload }).catch(() => {});
+  }
+  return payload.length;
+}
+
 export async function rescheduleAllKoraNotifications(profile: DBKoraProfile): Promise<void> {
   if (!Capacitor.isNativePlatform()) return;
   await ensureKoraNotificationChannel();
@@ -777,6 +861,8 @@ export async function rescheduleAllKoraNotifications(profile: DBKoraProfile): Pr
   ]);
 
   await scheduleStaggeredDailyFlow(profile);
+  await scheduleHabitNotifications();
+  await scheduleDayPlannerNotifications();
   for (const r of reminders) {
     if (r.enabled !== false) await scheduleAlarmWithResult(r);
   }

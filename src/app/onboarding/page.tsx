@@ -9,8 +9,12 @@ import {
   Wallet,
   HeartPulse,
   Smile,
-  Briefcase,
-  Calendar,
+  BookOpen,
+  Timer,
+  CheckSquare,
+  Bell,
+  Gamepad2,
+  CalendarClock,
 } from 'lucide-react';
 import { LuminaLogo } from '@/components/LuminaLogo';
 import { ClockTimePicker } from '@/components/ClockTimePicker';
@@ -35,9 +39,13 @@ type OccupationId = 'student' | 'working' | 'freelancer' | 'business' | 'other';
 type ActivityId = 'sedentary' | 'light' | 'moderate' | 'active';
 type StepId = 'welcome' | 'about' | 'goals' | 'role' | 'money' | 'health' | 'routine';
 
-const GOAL_OPTIONS: Array<{ id: GoalId; title: string; icon: typeof Wallet; accent: string; soft: string }> = [
-  { id: 'health', title: 'Health', icon: HeartPulse, accent: '#1D7A5F', soft: '#E5F2EC' },
-  { id: 'wellness', title: 'Mood & Journal', icon: Smile, accent: '#6B518A', soft: '#EEEAF3' },
+const INCLUDED_FEATURES = [
+  { title: 'Money & Expenses', sub: 'Auto SMS/UPI & safe daily limit', icon: Wallet, color: '#2A6B4F', bg: '#E8F3EC' },
+  { title: 'Health & Meds', sub: 'Auto steps, sleep, water & doses', icon: HeartPulse, color: '#1D7A5F', bg: '#EEF7F5' },
+  { title: 'Habits & Trends', sub: 'Heatmap grid, streaks & links', icon: CheckSquare, color: '#3B628A', bg: '#F1F6FB' },
+  { title: 'Focus & Planner', sub: 'Timer, sounds & event alerts', icon: Timer, color: '#B56338', bg: '#FDF3EC' },
+  { title: 'Daily Journal', sub: 'Mood check-ins, notes & breathe', icon: BookOpen, color: '#6B518A', bg: '#F5F2FA' },
+  { title: 'Reminders & Games', sub: 'Exact alerts, buddy & rewards', icon: Gamepad2, color: '#9E6E2B', bg: '#FCF6EB' },
 ];
 
 const OCCUPATIONS: Array<{ id: OccupationId; label: string }> = [
@@ -109,11 +117,8 @@ export default function OnboardingPage() {
   const contentRef = useRef<HTMLDivElement>(null);
 
   const steps = useMemo<StepId[]>(() => {
-    const list: StepId[] = ['welcome', 'about', 'goals', 'role', 'money'];
-    if (primaryGoals.includes('health')) list.push('health');
-    list.push('routine');
-    return list;
-  }, [primaryGoals]);
+    return ['welcome', 'about', 'goals', 'money', 'health', 'routine'];
+  }, []);
 
   const currentStep: StepId = steps[Math.min(stepIdx, steps.length - 1)];
 
@@ -129,10 +134,8 @@ export default function OnboardingPage() {
   }, [occupation, primaryGoals]);
 
   useEffect(() => {
-    setSelectedHabits((prev) => {
-      const kept = prev.filter((x) => suggestedHabits.includes(x));
-      return kept.length > 0 ? kept : suggestedHabits.slice(0, 2);
-    });
+    // Select ALL suggested habit pills by default
+    setSelectedHabits(suggestedHabits);
   }, [suggestedHabits]);
 
   useEffect(() => {
@@ -205,9 +208,6 @@ export default function OnboardingPage() {
       if (!Number.isFinite(n) || n < 10 || n > 100) { toast.error('Enter age between 10 and 100.'); return false; }
       if (!gender) { toast.error('Select your gender.'); return false; }
     }
-    if (currentStep === 'role' && !roleFocusLabel.trim()) {
-      toast.error('Fill in your main focus.'); return false;
-    }
     if (currentStep === 'money' && (!Number.isFinite(parseFloat(monthlyBudget)) || parseFloat(monthlyBudget) <= 0)) {
       toast.error('Enter your monthly budget.'); return false;
     }
@@ -260,7 +260,6 @@ export default function OnboardingPage() {
         workEndTime: occupation === 'working' || occupation === 'business' ? workEndTime : undefined,
         invoiceReminderDay: occupation === 'freelancer' ? parseInt(invoiceReminderDay, 10) || 1 : undefined,
         fitnessGoal,
-        waistCm: gender === 'male' && waistCm ? parseFloat(waistCm) : undefined,
         lastPeriodStartDate: gender === 'female' && periodTrackerEnabled ? lastPeriodStartDate : undefined,
         cycleLengthDays: parseInt(cycleLengthDays, 10) || 28,
         // Keep every core area enabled on Home & Life so Focus, Journal, Habits, and Health are never hidden
@@ -419,66 +418,33 @@ export default function OnboardingPage() {
           </div>
         )}
 
-        {/* 3. GOALS — 2×2 Square Tactile Tiles */}
+        {/* 3. WHAT HEYPAL OFFERS — Read-only feature showcase (no selection!) */}
         {currentStep === 'goals' && (
-          <div className="space-y-5">
+          <div className="space-y-4">
             <div>
-              <h2 className="font-display font-bold text-2xl">Pick what to show.</h2>
-              <p className="text-xs text-[#8A6D57] mt-1">Money tracking is always included automatically.</p>
+              <h2 className="font-display font-bold text-2xl">Everything included.</h2>
+              <p className="text-xs text-[#8A6D57] mt-1">All tools are ready out of the box and adapt to you privately.</p>
             </div>
-            <div className="space-y-2.5">
-              {GOAL_OPTIONS.map((g) => {
-                const Icon = g.icon;
-                const active = primaryGoals.includes(g.id);
+            <div className="grid grid-cols-2 gap-2.5">
+              {INCLUDED_FEATURES.map((f) => {
+                const Icon = f.icon;
                 return (
-                  <button
-                    key={g.id}
-                    type="button"
-                    onClick={() => setPrimaryGoals((prev) => prev.includes(g.id) ? (prev.filter((x) => x !== 'money').length === 1 ? prev : prev.filter((x) => x !== g.id)) : [...prev, g.id])}
-                    className="w-full rounded-3xl px-5 py-4 flex items-center justify-between text-left border transition-all active:scale-[0.98]"
-                    style={{ backgroundColor: active ? g.accent : '#FFFFFF', borderColor: active ? g.accent : '#E3D4C5', color: active ? '#FFFFFF' : '#3F2C21' }}
+                  <div
+                    key={f.title}
+                    className="rounded-2xl p-3.5 border border-[#E6DACD] space-y-2"
+                    style={{ backgroundColor: f.bg }}
                   >
-                    <div className="flex items-center gap-3.5">
-                      <Icon className="w-6 h-6" />
-                      <span className="font-display font-bold text-base">{g.title}</span>
+                    <div className="w-8 h-8 rounded-xl bg-white flex items-center justify-center border border-[#E6DACD]" style={{ color: f.color }}>
+                      <Icon className="w-4 h-4" />
                     </div>
-                    {active && <Check className="w-5 h-5" />}
-                  </button>
+                    <div>
+                      <p className="text-xs font-bold leading-tight" style={{ color: f.color }}>{f.title}</p>
+                      <p className="text-[10px] text-[#5C534C] mt-0.5 leading-snug">{f.sub}</p>
+                    </div>
+                  </div>
                 );
               })}
             </div>
-          </div>
-        )}
-
-        {/* 4. ROLE — Left-accent Slate Blue card */}
-        {currentStep === 'role' && (
-          <div className="bg-white border border-[#D3DCE6] border-l-4 border-l-[#38506B] rounded-2xl p-5 space-y-4">
-            <div className="flex items-center gap-2 text-[#38506B]">
-              <Briefcase className="w-5 h-5" />
-              <h2 className="font-display font-bold text-lg capitalize">{occupation} setup</h2>
-            </div>
-            <div className="space-y-1">
-              <label className="text-xs font-semibold text-[#38506B]">
-                {occupation === 'student' ? 'Course or exam focus *' : occupation === 'working' ? 'Job role *' : occupation === 'freelancer' ? 'Main skill *' : occupation === 'business' ? 'Business focus *' : 'Main focus *'}
-              </label>
-              <input value={roleFocusLabel} onChange={(e) => setRoleFocusLabel(e.target.value)} placeholder="Type here" className="w-full rounded-xl bg-[#F4F6F9] border border-[#D3DCE6] px-3.5 py-2.5 text-sm outline-none" />
-            </div>
-            <div className="space-y-1">
-              <label className="text-xs font-semibold text-[#38506B]">Daily target hours ({dailyTargetHours}h)</label>
-              <input type="range" min={1} max={12} step={0.5} value={dailyTargetHours} onChange={(e) => setDailyTargetHours(e.target.value)} className="w-full accent-[#38506B]" />
-            </div>
-            {(occupation === 'working' || occupation === 'business') && (
-              <div className="grid grid-cols-2 gap-2">
-                <ClockTimePicker label="Start" value={workStartTime} onChange={setWorkStartTime} accentColor="#38506B" />
-                <ClockTimePicker label="End" value={workEndTime} onChange={setWorkEndTime} accentColor="#38506B" />
-              </div>
-            )}
-            {occupation === 'freelancer' && (
-              <div className="space-y-1">
-                <label className="text-xs font-semibold text-[#38506B]">Invoice reminder day (1–28)</label>
-                <input type="number" min={1} max={28} value={invoiceReminderDay} onChange={(e) => setInvoiceReminderDay(e.target.value)} className="w-full rounded-xl bg-[#F4F6F9] border border-[#D3DCE6] px-3.5 py-2 text-sm font-bold outline-none" />
-              </div>
-            )}
           </div>
         )}
 
@@ -557,7 +523,7 @@ export default function OnboardingPage() {
             {gender === 'female' ? (
               <div className="bg-white border border-[#E8CFD6] rounded-2xl p-3.5 space-y-2">
                 <div className="flex items-center justify-between text-xs font-bold text-[#8A4557]">
-                  <span className="flex items-center gap-1.5"><Calendar className="w-3.5 h-3.5" /> Cycle tracking</span>
+                  <span className="flex items-center gap-1.5"><CalendarClock className="w-3.5 h-3.5" /> Cycle tracking</span>
                   <button type="button" onClick={() => setPeriodTrackerEnabled((v) => !v)} className={`w-10 h-5 rounded-full p-0.5 ${periodTrackerEnabled ? 'bg-[#8A4557]' : 'bg-[#D9BDC5]'}`}>
                     <div className={`w-4 h-4 rounded-full bg-white transition-transform ${periodTrackerEnabled ? 'translate-x-5' : ''}`} />
                   </button>
@@ -578,9 +544,6 @@ export default function OnboardingPage() {
                     </button>
                   ))}
                 </div>
-                {gender === 'male' && (
-                  <input type="number" value={waistCm} onChange={(e) => setWaistCm(e.target.value)} placeholder="Waist (cm) for waist/height ratio" className="w-full rounded-lg bg-[#F4F8F6] px-3 py-1.5 text-xs outline-none" />
-                )}
               </div>
             )}
           </div>
