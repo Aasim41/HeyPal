@@ -13,6 +13,11 @@ import {
   ChevronRight,
   CalendarClock,
   Bell,
+  Gamepad2,
+  Heart,
+  StickyNote,
+  Sparkles,
+  Trophy,
   Droplets,
   Check,
   Smile,
@@ -113,6 +118,8 @@ export default function KoraHomePage() {
   const [tapLine, setTapLine] = useState<string | null>(null);
   const [proactiveLine, setProactiveLine] = useState<string | null>(null);
   const [recapOpen, setRecapOpen] = useState(false);
+  const [quickJournal, setQuickJournal] = useState('');
+  const [savingJournal, setSavingJournal] = useState(false);
 
   const scopeRef = useKoraGsapEntrance([Boolean(profile)]);
   const now = new Date();
@@ -210,6 +217,34 @@ export default function KoraHomePage() {
     setMood('proud');
     setTapLine('Nice — another 0.25 L logged.');
     toast.success('+0.25 L water');
+  };
+
+  const handleQuickJournalSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!quickJournal.trim() || savingJournal) return;
+    setSavingJournal(true);
+    try {
+      await db.journalEntries.put({
+        id: generateId(),
+        date: todayISO(),
+        title: 'Quick Note',
+        content: quickJournal.trim(),
+        moodScore: slotMoods[currentSlot] || 4,
+        gratitude: '',
+        created_at: nowISO(),
+      });
+      const res = await awardXp(8, 2, { totalJournals: (profile?.totalJournals || 0) + 1 });
+      setProfile(res.profile);
+      setQuickJournal('');
+      setMood('proud');
+      setTapLine('Saved to your Daily Journal. Good reflection.');
+      emitDataUpdated('mood');
+      toast.success('Saved to Daily Journal (+8 XP)');
+    } catch {
+      toast.error('Could not save note');
+    } finally {
+      setSavingJournal(false);
+    }
   };
 
   if (!profile) {
@@ -346,42 +381,62 @@ export default function KoraHomePage() {
                 ))}
               </div>
 
-              {/* Row 3: Interactive Buddy + Chat & Close the Day CTAs */}
-              <div className="flex items-center gap-2.5 pt-0.5">
-                <KoraAvatar
-                  mood={mood}
-                  paletteId={profile.palette}
-                  auraId={profile.aura}
-                  accessoryId={profile.accessory}
-                  size={50}
-                  onTap={handleCompanionTap}
-                />
-                <div className="flex-1 flex flex-col gap-1.5 min-w-0">
-                  <div className="flex items-center justify-between text-[10px] font-bold" style={{ color: theme.subText }}>
-                    <span className="truncate">{buddyName} (AI) • Bond {bondPct}%</span>
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => appNavigate('/chat/')}
-                      className="flex-1 py-2 px-3 rounded-xl text-white text-xs font-bold flex items-center justify-center gap-1.5 active:scale-[0.98]"
-                      style={{ backgroundColor: phase === 'night' ? '#B5673B' : theme.accent }}
-                    >
-                      <MessageCircle className="w-3.5 h-3.5" />
-                      <span className="truncate">Chat</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setRecapOpen(true)}
-                      className="py-2 px-3 rounded-xl border text-xs font-bold active:scale-[0.98] shrink-0"
-                      style={{
-                        backgroundColor: theme.cardBg,
-                        borderColor: theme.cardBorder,
-                        color: theme.text,
-                      }}
-                    >
-                      Close day
-                    </button>
+              {/* Row 3: Interactive Buddy + XP Progress + Actions */}
+              <div className="space-y-2.5 pt-0.5">
+                <div className="flex items-center gap-2.5">
+                  <KoraAvatar
+                    mood={mood}
+                    paletteId={profile.palette}
+                    auraId={profile.aura}
+                    accessoryId={profile.accessory}
+                    size={54}
+                    onTap={handleCompanionTap}
+                  />
+                  <div className="flex-1 min-w-0 space-y-1">
+                    <div className="flex items-center justify-between text-[10px] font-bold" style={{ color: theme.subText }}>
+                      <span className="truncate">{buddyName} (AI) • Bond {bondPct}%</span>
+                      <span className="shrink-0">{lvl.currentLevelXp}/{lvl.nextLevelXp} XP</span>
+                    </div>
+                    <div className="h-1.5 rounded-full overflow-hidden" style={{ backgroundColor: theme.ringTrack }}>
+                      <div
+                        className="h-full rounded-full transition-all duration-300"
+                        style={{ width: `${Math.round(lvl.progress * 100)}%`, backgroundColor: phase === 'night' ? '#B5673B' : theme.accent }}
+                      />
+                    </div>
+                    <div className="grid grid-cols-4 gap-1.5 pt-0.5">
+                      <button
+                        type="button"
+                        onClick={() => appNavigate('/chat/')}
+                        className="py-1.5 rounded-xl text-white text-[11px] font-bold flex items-center justify-center gap-1 active:scale-[0.97]"
+                        style={{ backgroundColor: phase === 'night' ? '#B5673B' : theme.accent }}
+                      >
+                        <MessageCircle className="w-3 h-3" /> Chat
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleCompanionTap}
+                        className="py-1.5 rounded-xl border text-[11px] font-bold flex items-center justify-center gap-1 active:scale-[0.97]"
+                        style={{ backgroundColor: theme.cardBg, borderColor: theme.cardBorder, color: theme.text }}
+                      >
+                        <Heart className="w-3 h-3" /> Pet
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => appNavigate('/play/')}
+                        className="py-1.5 rounded-xl border text-[11px] font-bold flex items-center justify-center gap-1 active:scale-[0.97]"
+                        style={{ backgroundColor: theme.cardBg, borderColor: theme.cardBorder, color: theme.text }}
+                      >
+                        <Gamepad2 className="w-3 h-3" /> Play
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setRecapOpen(true)}
+                        className="py-1.5 rounded-xl border text-[11px] font-bold active:scale-[0.97]"
+                        style={{ backgroundColor: theme.cardBg, borderColor: theme.cardBorder, color: theme.text }}
+                      >
+                        Recap
+                      </button>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -389,80 +444,102 @@ export default function KoraHomePage() {
           </DynamicSkyBanner>
         </div>
 
-        {/* 2×2 DYNAMIC QUICK-ACTION STRIP (Strictly filtered by selected goals) */}
+        {/* QUICK FEATURE DOCK — Every tool 1 tap away */}
+        <div className="flex gap-2 overflow-x-auto pb-1 no-scrollbar" data-gsap="card">
+          {[
+            { label: 'Focus', href: '/life/focus/', bg: '#FDF3EC', border: '#ECCEB9', color: '#B56338', icon: Timer },
+            { label: 'Journal', href: '/life/mind/', bg: '#F5F2FA', border: '#DCD2EB', color: '#6B518A', icon: BookOpen },
+            { label: 'Habits', href: '/life/tasks/', bg: '#F1F6FB', border: '#D0DFEB', color: '#3B628A', icon: CheckSquare },
+            { label: 'Health', href: '/life/health/', bg: '#EEF7F5', border: '#C7E3DB', color: '#1D7A5F', icon: HeartPulse },
+            { label: 'Planner', href: '/life/planner/', bg: '#FBF5EC', border: '#E7D8C2', color: '#9B6532', icon: CalendarClock },
+            { label: 'Notes', href: '/life/notes/', bg: '#F4F1FA', border: '#DCD4EB', color: '#5B4A8A', icon: StickyNote },
+            { label: 'Games', href: '/play/', bg: '#FFF4E5', border: '#ECCEA3', color: '#A9621C', icon: Gamepad2 },
+            { label: 'Alarms', href: '/life/reminders/', bg: '#E8F5F7', border: '#C6E2E7', color: '#1E7585', icon: Bell },
+          ].map((item) => {
+            const Icon = item.icon;
+            return (
+              <button
+                key={item.label}
+                type="button"
+                onClick={() => appNavigate(item.href)}
+                className="shrink-0 flex items-center gap-1.5 px-3 py-2 rounded-2xl border text-[11px] font-bold active:scale-95"
+                style={{ backgroundColor: item.bg, borderColor: item.border, color: item.color }}
+              >
+                <Icon className="w-3.5 h-3.5" />
+                {item.label}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* 2×2 DYNAMIC QUICK-ACTION STRIP (All core pillars always visible) */}
         <div className="grid grid-cols-2 gap-2.5" data-gsap="card">
-          {goals.includes('health') && (
-            <div
-              onClick={() => appNavigate('/life/health/')}
-              role="button"
-              tabIndex={0}
-              className="bg-[#E8F5F7] border border-[#C6E2E7] rounded-3xl p-3.5 space-y-2.5 cursor-pointer active:scale-[0.98]"
-            >
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-bold text-[#1E7585] flex items-center gap-1"><Droplets className="w-3.5 h-3.5" /> Water</span>
-                <button
-                  type="button"
-                  onClick={handleQuickWater}
-                  className="px-2 py-0.5 rounded-full bg-[#1E7585] text-white text-[10px] font-bold active:scale-95"
-                >
-                  +0.25L
-                </button>
-              </div>
-              <div>
-                <p className="font-display font-bold text-lg text-[#17424A] leading-none">{formatLitres(waterMl)}</p>
-                <p className="text-[10px] text-[#3F6B73] mt-1">of {formatLitres(waterGoal)}</p>
-              </div>
-              <div className="h-1.5 rounded-full bg-[#CDE5E9] overflow-hidden">
-                <div className="h-full rounded-full bg-[#1E7585] transition-all duration-300" style={{ width: `${waterPct}%` }} />
-              </div>
+          <div
+            onClick={() => appNavigate('/life/health/')}
+            role="button"
+            tabIndex={0}
+            className="bg-[#E8F5F7] border border-[#C6E2E7] rounded-3xl p-3.5 space-y-2.5 cursor-pointer active:scale-[0.98]"
+          >
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-bold text-[#1E7585] flex items-center gap-1"><Droplets className="w-3.5 h-3.5" /> Water</span>
+              <button
+                type="button"
+                onClick={handleQuickWater}
+                className="px-2 py-0.5 rounded-full bg-[#1E7585] text-white text-[10px] font-bold active:scale-95"
+              >
+                +0.25L
+              </button>
             </div>
-          )}
+            <div>
+              <p className="font-display font-bold text-lg text-[#17424A] leading-none">{formatLitres(waterMl)}</p>
+              <p className="text-[10px] text-[#3F6B73] mt-1">of {formatLitres(waterGoal)}</p>
+            </div>
+            <div className="h-1.5 rounded-full bg-[#CDE5E9] overflow-hidden">
+              <div className="h-full rounded-full bg-[#1E7585] transition-all duration-300" style={{ width: `${waterPct}%` }} />
+            </div>
+          </div>
 
-          {goals.includes('health') && (
-            <div
-              onClick={() => appNavigate('/life/health/')}
-              role="button"
-              tabIndex={0}
-              className="bg-[#E4F2EC] border border-[#C3E0D4] rounded-3xl p-3.5 space-y-2.5 cursor-pointer active:scale-[0.98]"
-            >
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-bold text-[#1D7A5F] flex items-center gap-1"><Footprints className="w-3.5 h-3.5" /> Steps</span>
-                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#D7ECE3] text-[#1D7A5F]">Auto</span>
-              </div>
-              <div>
-                <p className="font-display font-bold text-lg text-[#193A30] leading-none">{stepsVal.toLocaleString()}</p>
-                <p className="text-[10px] text-[#456B5E] mt-1">of {stepGoal.toLocaleString()}</p>
-              </div>
-              <div className="h-1.5 rounded-full bg-[#CBE3D9] overflow-hidden">
-                <div className="h-full rounded-full bg-[#1D7A5F] transition-all duration-300" style={{ width: `${stepPct}%` }} />
-              </div>
+          <div
+            onClick={() => appNavigate('/life/health/')}
+            role="button"
+            tabIndex={0}
+            className="bg-[#E4F2EC] border border-[#C3E0D4] rounded-3xl p-3.5 space-y-2.5 cursor-pointer active:scale-[0.98]"
+          >
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-bold text-[#1D7A5F] flex items-center gap-1"><Footprints className="w-3.5 h-3.5" /> Steps</span>
+              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#D7ECE3] text-[#1D7A5F]">Auto</span>
             </div>
-          )}
+            <div>
+              <p className="font-display font-bold text-lg text-[#193A30] leading-none">{stepsVal.toLocaleString()}</p>
+              <p className="text-[10px] text-[#456B5E] mt-1">of {stepGoal.toLocaleString()}</p>
+            </div>
+            <div className="h-1.5 rounded-full bg-[#CBE3D9] overflow-hidden">
+              <div className="h-full rounded-full bg-[#1D7A5F] transition-all duration-300" style={{ width: `${stepPct}%` }} />
+            </div>
+          </div>
 
-          {goals.includes('money') && (
-            <div
-              onClick={() => appNavigate('/money/')}
-              role="button"
-              tabIndex={0}
-              className="bg-[#F1F7F3] border border-[#CFE3D6] rounded-3xl p-3.5 space-y-2.5 cursor-pointer active:scale-[0.98]"
-            >
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-bold text-[#2A6B4F] flex items-center gap-1"><Wallet className="w-3.5 h-3.5" /> Spent</span>
-                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#DFECE4] text-[#2A6B4F]">Auto</span>
-              </div>
-              <div>
-                <p className="font-display font-bold text-lg text-[#1A382B] leading-none truncate">
-                  {money?.currency || '₹'}{money?.todaySpent ?? 0}
-                </p>
-                <p className="text-[10px] text-[#4B6E5C] mt-1 truncate">
-                  {money && money.dailySafeLimit > 0 ? `${money.currency}${remainingToday} safe left` : 'View budget'}
-                </p>
-              </div>
-              <div className="h-1.5 rounded-full bg-[#D7E8DD] overflow-hidden">
-                <div className="h-full rounded-full bg-[#2A6B4F] transition-all duration-300" style={{ width: `${budgetPct}%` }} />
-              </div>
+          <div
+            onClick={() => appNavigate('/money/')}
+            role="button"
+            tabIndex={0}
+            className="bg-[#F1F7F3] border border-[#CFE3D6] rounded-3xl p-3.5 space-y-2.5 cursor-pointer active:scale-[0.98]"
+          >
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-bold text-[#2A6B4F] flex items-center gap-1"><Wallet className="w-3.5 h-3.5" /> Spent</span>
+              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#DFECE4] text-[#2A6B4F]">Auto</span>
             </div>
-          )}
+            <div>
+              <p className="font-display font-bold text-lg text-[#1A382B] leading-none truncate">
+                {money?.currency || '₹'}{money?.todaySpent ?? 0}
+              </p>
+              <p className="text-[10px] text-[#4B6E5C] mt-1 truncate">
+                {money && money.dailySafeLimit > 0 ? `${money.currency}${remainingToday} safe left` : 'View budget'}
+              </p>
+            </div>
+            <div className="h-1.5 rounded-full bg-[#D7E8DD] overflow-hidden">
+              <div className="h-full rounded-full bg-[#2A6B4F] transition-all duration-300" style={{ width: `${budgetPct}%` }} />
+            </div>
+          </div>
 
           <div
             onClick={() => appNavigate('/life/focus/')}
@@ -489,53 +566,51 @@ export default function KoraHomePage() {
         </div>
 
         {/* 3x DAILY COLOR-CODED MOOD CHECK-IN */}
-        {goals.includes('wellness') && (
-          <section data-gsap="card" className="bg-white border border-[#E5D8C9] rounded-3xl p-4 space-y-2.5">
-            <div className="flex items-center justify-between">
-              <button type="button" onClick={() => appNavigate('/life/mind/')} className="text-xs font-bold text-[#3F2C21] flex items-center gap-1.5">
-                <BookOpen className="w-3.5 h-3.5 text-[#6B518A]" />
-                {currentSlotLogged ? `${currentSlot[0].toUpperCase() + currentSlot.slice(1)} check-in logged` : `How is your ${currentSlot}?`}
-              </button>
-              <div className="flex items-center gap-2">
-                {(['morning', 'afternoon', 'evening'] as MoodSlot[]).map((slot) => {
-                  const sScore = slotMoods[slot];
-                  return (
-                    <span key={slot} className="inline-flex items-center gap-1 text-[9px] font-bold uppercase text-[#8A6850]">
-                      <span
-                        className="w-2.5 h-2.5 rounded-full border"
-                        style={{
-                          backgroundColor: sScore ? moodColorByScore(sScore) : '#FFFFFF',
-                          borderColor: sScore ? moodColorByScore(sScore) : '#DFC9B1',
-                        }}
-                      />
-                      {slot[0]}
-                    </span>
-                  );
-                })}
-              </div>
+        <section data-gsap="card" className="bg-white border border-[#E5D8C9] rounded-3xl p-4 space-y-2.5">
+          <div className="flex items-center justify-between">
+            <button type="button" onClick={() => appNavigate('/life/mind/')} className="text-xs font-bold text-[#3F2C21] flex items-center gap-1.5">
+              <BookOpen className="w-3.5 h-3.5 text-[#6B518A]" />
+              {currentSlotLogged ? `${currentSlot[0].toUpperCase() + currentSlot.slice(1)} check-in logged` : `How is your ${currentSlot}?`}
+            </button>
+            <div className="flex items-center gap-2">
+              {(['morning', 'afternoon', 'evening'] as MoodSlot[]).map((slot) => {
+                const sScore = slotMoods[slot];
+                return (
+                  <span key={slot} className="inline-flex items-center gap-1 text-[9px] font-bold uppercase text-[#8A6850]">
+                    <span
+                      className="w-2.5 h-2.5 rounded-full border"
+                      style={{
+                        backgroundColor: sScore ? moodColorByScore(sScore) : '#FFFFFF',
+                        borderColor: sScore ? moodColorByScore(sScore) : '#DFC9B1',
+                      }}
+                    />
+                    {slot[0]}
+                  </span>
+                );
+              })}
             </div>
+          </div>
 
-            {!currentSlotLogged && (
-              <div className="grid grid-cols-4 gap-1.5">
-                {MOOD_CHOICES.map((m) => {
-                  const Icon = m.icon;
-                  return (
-                    <button
-                      key={m.label}
-                      type="button"
-                      onClick={() => handleQuickMood(m.score, m.label, m.mood)}
-                      className="py-2 rounded-xl border flex flex-col items-center gap-0.5 text-[10px] font-bold active:scale-95"
-                      style={{ backgroundColor: m.bg, borderColor: m.border, color: m.color }}
-                    >
-                      <Icon className="w-4 h-4" />
-                      {m.label}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </section>
-        )}
+          {!currentSlotLogged && (
+            <div className="grid grid-cols-4 gap-1.5">
+              {MOOD_CHOICES.map((m) => {
+                const Icon = m.icon;
+                return (
+                  <button
+                    key={m.label}
+                    type="button"
+                    onClick={() => handleQuickMood(m.score, m.label, m.mood)}
+                    className="py-2 rounded-xl border flex flex-col items-center gap-0.5 text-[10px] font-bold active:scale-95"
+                    style={{ backgroundColor: m.bg, borderColor: m.border, color: m.color }}
+                  >
+                    <Icon className="w-4 h-4" />
+                    {m.label}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </section>
 
         {/* UP NEXT TASKS (Max 3, clean & calm) */}
         <section data-gsap="card" className="bg-white border border-[#E5D8C9] rounded-3xl p-4 space-y-2.5">
@@ -589,6 +664,61 @@ export default function KoraHomePage() {
             </div>
           )}
         </section>
+
+        {/* QUICK DAILY JOURNAL INLINE CARD */}
+        <section data-gsap="card" className="bg-white border border-[#DCD2EB] rounded-3xl p-4 space-y-2.5">
+          <div className="flex items-center justify-between">
+            <h2 className="text-xs font-bold text-[#342645] flex items-center gap-1.5">
+              <BookOpen className="w-3.5 h-3.5 text-[#6B518A]" />
+              Daily Journal
+            </h2>
+            <button
+              type="button"
+              onClick={() => appNavigate('/life/mind/')}
+              className="text-[11px] font-bold text-[#6B518A] flex items-center gap-0.5"
+            >
+              Open <ChevronRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+          <form onSubmit={handleQuickJournalSave} className="flex gap-2">
+            <input
+              value={quickJournal}
+              onChange={(e) => setQuickJournal(e.target.value)}
+              placeholder="Write one good thing or thought today..."
+              className="flex-1 rounded-xl bg-[#F5F2FA] border border-[#DCD2EB] px-3 py-2 text-xs text-[#342645] outline-none"
+            />
+            <button
+              type="submit"
+              disabled={savingJournal || !quickJournal.trim()}
+              className="px-3.5 rounded-xl bg-[#6B518A] text-white text-xs font-bold active:scale-95 disabled:opacity-40"
+            >
+              Save
+            </button>
+          </form>
+        </section>
+
+        {/* GAMES & LEVEL CHALLENGE CARD */}
+        <button
+          type="button"
+          onClick={() => appNavigate('/play/')}
+          data-gsap="card"
+          className="w-full bg-[#FFF4E5] border border-[#ECCEA3] rounded-3xl p-4 flex items-center justify-between gap-3 text-left active:scale-[0.99]"
+        >
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-2xl bg-white border border-[#ECCEA3] flex items-center justify-center text-[#A9621C] shrink-0">
+              <Trophy className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-xs font-bold text-[#7A440E] flex items-center gap-1">
+                <Sparkles className="w-3.5 h-3.5" /> Level {lvl.level} • {Math.max(0, lvl.nextLevelXp - lvl.currentLevelXp)} XP to Level {lvl.level + 1}
+              </p>
+              <p className="text-[11px] text-[#9A6329] truncate mt-0.5">
+                Play Memory, Trivia, or Tap Target to earn rewards &amp; buddy looks
+              </p>
+            </div>
+          </div>
+          <ChevronRight className="w-4 h-4 text-[#A9621C] shrink-0" />
+        </button>
 
         {/* Female-only quick cycle badge on Home */}
         {profile.gender === 'female' && profile.periodTrackerEnabled && femaleCycle && (

@@ -67,6 +67,9 @@
             </intent-filter>
         </receiver>
 
+        <receiver android:name=".HeyPalNotifPublisher" android:exported="false" />
+        <receiver android:name=".NotificationSilentActionReceiver" android:exported="false" />
+
         <service
             android:name=".LuminaNotificationListener"
             android:label="@string/notification_listener_label"

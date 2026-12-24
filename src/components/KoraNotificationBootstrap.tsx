@@ -7,6 +7,7 @@ import { LocalNotifications } from '@capacitor/local-notifications';
 import { autoRecordTodaySleep, ensureKoraProfile } from '@/lib/koraStore';
 import {
   checkDueWebReminders,
+  drainSilentNotificationActions,
   ensureKoraNotificationChannel,
   getKoraNotificationPermissionState,
   handleLocalNotificationAction,
@@ -19,7 +20,7 @@ import { syncKoraWidgetSnapshot } from '@/lib/koraWidgetBridge';
 import { appNavigate } from '@/lib/utils';
 import toast from 'react-hot-toast';
 
-const SHORTCUT_ROUTES = ['/life/focus/', '/life/health/', '/life/reminders/', '/chat/', '/money/', '/life/tasks/', '/life/planner/'];
+const SHORTCUT_ROUTES = ['/life/focus/', '/life/health/', '/life/reminders/', '/life/mind/', '/life/notes/', '/life/review/', '/play/', '/chat/', '/money/', '/life/tasks/', '/life/planner/'];
 
 function routeFromDeepLink(url?: string | null): void {
   if (!url) return;
@@ -47,6 +48,11 @@ export function KoraNotificationBootstrap() {
       try {
         const profile = await ensureKoraProfile();
         if (!alive || !profile.onboardingCompleted) return;
+
+        // First commit any notification action buttons tapped silently while the app was closed
+        if (Capacitor.isNativePlatform()) {
+          await drainSilentNotificationActions();
+        }
 
         // Automatically record today's sleep from schedule / evening activity (no prompt or input)
         await autoRecordTodaySleep(profile);
