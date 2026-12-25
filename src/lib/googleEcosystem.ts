@@ -3,10 +3,9 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import { db, nowISO, toLocalDateStr, todayISO, type DBMemory, type DBTimeBlock } from './db';
 import { buildMonthlyPdfReport } from './koraPdfReport';
-import { extractEventTopic, parseEventDateFromText, saveMemorySecure, scheduleMemoryPrepInPlanner } from './koraCompanionEngine';
+import { saveMemorySecure, scheduleMemoryPrepInPlanner } from './koraCompanionEngine';
 import { ensureKoraProfile } from './koraStore';
 import { emitDataUpdated } from './dataEvents';
-import { createTransaction } from './api';
 import {
   rescheduleAllKoraNotifications,
   scheduleDayPlannerNotifications,
@@ -19,7 +18,6 @@ export const GOOGLE_SCOPES = {
   driveAppData: 'https://www.googleapis.com/auth/drive.appdata',
   driveFile: 'https://www.googleapis.com/auth/drive.file',
   calendarEvents: 'https://www.googleapis.com/auth/calendar.events',
-  gmailReadonly: 'https://www.googleapis.com/auth/gmail.readonly',
 } as const;
 
 export const CORE_SCOPES = [
@@ -46,10 +44,8 @@ export interface GoogleSyncState {
   accessToken?: string;
   tokenSavedAt?: number;
   grantedScopes: string[];
-  gmailConnected?: boolean;
   lastDriveBackupAt?: string;
   lastCalendarSyncAt?: string;
-  lastGmailScanAt?: string;
   lastDriveFolderId?: string;
 }
 
@@ -111,7 +107,7 @@ async function fetchGoogleProfile(accessToken: string): Promise<{ email?: string
 
 /**
  * Connects Google Drive (AppData + visible HeyPal folder) and Google Calendar.
- * Gmail stays a separate opt-in step because Google requires stricter OAuth verification for gmail.readonly.
+ * Uses only non-sensitive Drive scopes + standard Calendar scope so all users can connect smoothly.
  */
 export async function connectGoogleCore(): Promise<GoogleSyncState> {
   if (!isGoogleAuthNativePlatform()) {
@@ -130,25 +126,6 @@ export async function connectGoogleCore(): Promise<GoogleSyncState> {
   });
 }
 
-export async function connectGoogleGmail(): Promise<GoogleSyncState> {
-  if (!isGoogleAuthNativePlatform()) {
-    throw new Error('Gmail scan runs inside the HeyPal Android app');
-  }
-  const scopes = [...CORE_SCOPES, GOOGLE_SCOPES.gmailReadonly];
-  const res = await HeyPalGoogleAuth.authorize({ scopes });
-  const info = await fetchGoogleProfile(res.accessToken);
-  const prev = loadGoogleSyncState();
-  return saveGoogleSyncState({
-    ...prev,
-    email: info.email || prev.email,
-    name: info.name || prev.name,
-    accessToken: res.accessToken,
-    tokenSavedAt: Date.now(),
-    gmailConnected: true,
-    grantedScopes: Array.from(new Set([...(prev.grantedScopes || []), ...(res.grantedScopes || scopes)])),
-  });
-}
-
 export async function disconnectGoogle(): Promise<void> {
   const prev = loadGoogleSyncState();
   if (isGoogleAuthNativePlatform() && prev.accessToken) {
@@ -163,15 +140,14 @@ export async function disconnectGoogle(): Promise<void> {
   }
 }
 
-async function ensureFreshToken(requireGmail = false): Promise<string> {
+async function ensureFreshToken(): Promise<string> {
   const st = loadGoogleSyncState();
   const ageMs = st.tokenSavedAt ? Date.now() - st.tokenSavedAt : Number.MAX_SAFE_INTEGER;
   const hasToken = Boolean(st.accessToken) && ageMs < 45 * 60_000;
-  const hasGmail = !requireGmail || Boolean(st.gmailConnected);
-  if (hasToken && hasGmail) {
+  if (hasToken) {
     return st.accessToken!;
   }
-  const next = requireGmail ? await connectGoogleGmail() : await connectGoogleCore();
+  const next = await connectGoogleCore();
   if (!next.accessToken) throw new Error('Could not acquire Google access token');
   return next.accessToken;
 }
@@ -275,7 +251,7 @@ async function uploadMultipartDriveFile(
 }
 
 export async function backupAllToGoogleDrive(): Promise<{ filesSaved: number; backupAt: string }> {
-  const token = await ensureFreshToken(false);
+  const token = await ensureFreshToken();
   const [
     koraProfile,
     transactions,
@@ -392,7 +368,7 @@ export async function backupAllToGoogleDrive(): Promise<{ filesSaved: number; ba
 }
 
 export async function uploadMonthlyPdfToGoogleDrive(): Promise<string> {
-  const token = await ensureFreshToken(false);
+  const token = await ensureFreshToken();
   const folderId = await getOrCreateHeyPalFolder(token);
   const { filename, blob } = await buildMonthlyPdfReport();
   await uploadMultipartDriveFile(token, filename, blob, 'application/pdf', { folderId });
@@ -402,7 +378,7 @@ export async function uploadMonthlyPdfToGoogleDrive(): Promise<string> {
 }
 
 export async function restoreFromGoogleDrive(): Promise<{ restoredRecords: number; backupAt?: string }> {
-  const token = await ensureFreshToken(false);
+  const token = await ensureFreshToken();
   const fileId = await findDriveFileId(token, 'heypal-backup.json', { appData: true });
   if (!fileId) {
     throw new Error('No HeyPal backup found in Google Drive yet');
@@ -453,7 +429,7 @@ export async function restoreFromGoogleDrive(): Promise<{ restoredRecords: numbe
 }
 
 export async function listHeyPalDriveFiles(): Promise<DriveFileItem[]> {
-  const token = await ensureFreshToken(false);
+  const token = await ensureFreshToken();
   const folderId = await getOrCreateHeyPalFolder(token);
   const q = encodeURIComponent(`'${folderId}' in parents and trashed = false`);
   const res = await googleFetch(
@@ -472,7 +448,7 @@ function toRfc3339Local(dateISO: string, hour: number, minute = 0): string {
 }
 
 export async function syncGoogleCalendarTwoWay(): Promise<{ imported: number; pushed: number; memoriesAdded: number }> {
-  const token = await ensureFreshToken(false);
+  const token = await ensureFreshToken();
   const profile = await ensureKoraProfile();
   const now = new Date();
   const timeMin = now.toISOString();
@@ -605,110 +581,4 @@ export async function syncGoogleCalendarTwoWay(): Promise<{ imported: number; pu
   const prev = loadGoogleSyncState();
   saveGoogleSyncState({ ...prev, lastCalendarSyncAt: nowISO() });
   return { imported, pushed, memoriesAdded };
-}
-
-// ── GMAIL (Strictly Read-Only Smart Receipt & Event Scan) ─────────────────────────────
-
-export async function scanGmailForReceiptsAndEvents(): Promise<{
-  expensesAdded: number;
-  eventsAdded: number;
-  scanned: number;
-}> {
-  const token = await ensureFreshToken(true);
-  const profile = await ensureKoraProfile();
-  const q = encodeURIComponent(
-    'newer_than:30d (debited OR paid OR receipt OR invoice OR UPI OR "bill due" OR exam OR interview OR flight OR appointment)'
-  );
-  const listRes = await googleFetch(
-    `https://www.googleapis.com/gmail/v1/users/me/messages?maxResults=25&q=${q}`,
-    token
-  );
-  const listData = await listRes.json();
-  const messages: Array<{ id: string }> = listData.messages || [];
-
-  const [existingTxs, existingMemoriesRaw] = await Promise.all([
-    db.transactions.toArray().catch(() => []),
-    db.memories.toArray().catch(() => []),
-  ]);
-  const existingMemories: DBMemory[] = existingMemoriesRaw;
-  const seenGmailTxIds = new Set(
-    existingTxs.map((t) => (t.source === 'gmail' ? t.sms_hash || '' : '')).filter(Boolean)
-  );
-
-  let expensesAdded = 0;
-  let eventsAdded = 0;
-
-  for (const m of messages) {
-    const msgRes = await googleFetch(
-      `https://www.googleapis.com/gmail/v1/users/me/messages/${m.id}?format=metadata&metadataHeaders=Subject&metadataHeaders=From&metadataHeaders=Date`,
-      token
-    );
-    const meta = await msgRes.json();
-    const headers: Array<{ name: string; value: string }> = meta.payload?.headers || [];
-    const subject = headers.find((h) => h.name === 'Subject')?.value || '';
-    const dateHdr = headers.find((h) => h.name === 'Date')?.value;
-    const snippet = (meta.snippet || '').trim();
-    const combined = `${subject} — ${snippet}`;
-    const msgDateISO = dateHdr ? toLocalDateStr(new Date(dateHdr)) : todayISO();
-
-    // 1. Bank/UPI receipt detection
-    const amtMatch = combined.match(/(?:rs\.?|inr|₹|\$|€|£)\s*(\d+(?:,\d{3})*(?:\.\d{1,2})?)/i);
-    const isDebit = /\b(debited|paid|payment of|charged|purchase|spent|order total|invoice)\b/i.test(combined);
-    const tag = `gmail:${m.id}`;
-    if (amtMatch && isDebit && !seenGmailTxIds.has(tag)) {
-      const amt = parseFloat(amtMatch[1].replace(/,/g, ''));
-      if (Number.isFinite(amt) && amt > 0 && amt < 500000) {
-        const cleanMerchant = subject.replace(/^(re:|fwd:)/i, '').trim().slice(0, 48) || 'Email Receipt';
-        await createTransaction({
-          amount: amt,
-          merchant: cleanMerchant,
-          sms_hash: tag,
-          category: /bill|electric|wifi|recharge|broadband/i.test(combined)
-            ? 'Bills & Utilities'
-            : /flight|uber|ola|train|irctc/i.test(combined)
-              ? 'Transport'
-              : /swiggy|zomato|food|order/i.test(combined)
-                ? 'Food & Dining'
-                : 'Shopping',
-          type: 'debit',
-          date: msgDateISO,
-          source: 'gmail',
-        });
-        seenGmailTxIds.add(tag);
-        expensesAdded++;
-      }
-    }
-
-    // 2. Important upcoming event detection (exam / interview / flight / appointment)
-    if (/\b(exam|interview|flight|appointment|presentation|viva|deadline)\b/i.test(combined)) {
-      const detectedDate = parseEventDateFromText(combined);
-      if (detectedDate && detectedDate >= todayISO()) {
-        const topic = extractEventTopic(combined);
-        const dup = existingMemories.some(
-          (mem) => mem.followUpDate === detectedDate && mem.content.toLowerCase().includes(topic)
-        );
-        if (!dup) {
-          const saved = await saveMemorySecure(
-            {
-              category: 'notes',
-              content: `${subject.slice(0, 90)} (from Gmail)`,
-              followUpDate: detectedDate,
-            },
-            profile.encryptionEnabled !== false
-          );
-          existingMemories.push(saved);
-          await scheduleMemoryPrepInPlanner(saved, profile).catch(() => {});
-          eventsAdded++;
-        }
-      }
-    }
-  }
-
-  await scheduleDayPlannerNotifications().catch(() => {});
-  await scheduleMemoryFollowUpNotifications().catch(() => {});
-  emitDataUpdated('all');
-
-  const prev = loadGoogleSyncState();
-  saveGoogleSyncState({ ...prev, lastGmailScanAt: nowISO() });
-  return { expensesAdded, eventsAdded, scanned: messages.length };
 }

@@ -530,7 +530,7 @@ export default function AccountPage() {
             {openSection === 'reports' && (
               <div className="px-4 pb-4 pt-3 border-t border-[#F4ECE2] space-y-2">
                 <button type="button" onClick={() => appNavigate('/google/')} className="w-full py-2.5 rounded-xl bg-[#EBF2EC] border border-[#C6DCCB] text-xs font-bold text-[#2A6B4F] flex items-center justify-center gap-1.5">
-                  Google Drive, Calendar &amp; Gmail <ArrowRight className="w-3.5 h-3.5" />
+                  Google Drive &amp; Calendar <ArrowRight className="w-3.5 h-3.5" />
                 </button>
                 <button type="button" onClick={() => downloadMonthlyPdfReport().then(() => toast.success('PDF downloaded')).catch(() => toast.error('PDF failed'))} className="w-full py-2.5 rounded-xl bg-[#FCF6EB] border border-[#E8D7B8] text-xs font-bold text-[#9E6E2B] flex items-center justify-center gap-1.5">
                   <FileText className="w-3.5 h-3.5" /> Monthly PDF Report

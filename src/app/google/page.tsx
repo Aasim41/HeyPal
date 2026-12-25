@@ -5,7 +5,6 @@ import {
   ArrowLeft,
   HardDrive,
   Calendar,
-  Mail,
   CloudUpload,
   CloudDownload,
   FileText,
@@ -22,14 +21,12 @@ import { useKoraGsapEntrance } from '@/components/KoraGsapMotion';
 import {
   backupAllToGoogleDrive,
   connectGoogleCore,
-  connectGoogleGmail,
   disconnectGoogle,
   getGoogleSigningInfo,
   isGoogleAuthNativePlatform,
   listHeyPalDriveFiles,
   loadGoogleSyncState,
   restoreFromGoogleDrive,
-  scanGmailForReceiptsAndEvents,
   syncGoogleCalendarTwoWay,
   uploadMonthlyPdfToGoogleDrive,
   type DriveFileItem,
@@ -92,8 +89,8 @@ export default function GoogleEcosystemPage() {
           <ArrowLeft className="w-4 h-4" />
         </button>
         <div>
-          <h1 className="font-display font-bold text-xl text-[#1A382B]">Google Ecosystem</h1>
-          <p className="text-xs text-[#4B6E5C]">Drive, Calendar &amp; Gmail synced privately</p>
+          <h1 className="font-display font-bold text-xl text-[#1A382B]">Google Sync</h1>
+          <p className="text-xs text-[#4B6E5C]">Drive backup &amp; 2-way Calendar sync</p>
         </div>
       </header>
 
@@ -277,44 +274,6 @@ export default function GoogleEcosystemPage() {
           </button>
         </section>
 
-        {/* Gmail Card (Separate incremental consent) */}
-        <section className="bg-white border border-[#CFE0D2] rounded-3xl p-4 space-y-3" data-gsap="card">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5">
-              <span className="w-9 h-9 rounded-xl bg-[#FDF3EC] text-[#B56338] flex items-center justify-center">
-                <Mail className="w-4 h-4" />
-              </span>
-              <div>
-                <h2 className="text-sm font-bold text-[#1A382B]">Gmail Smart Scan</h2>
-                <p className="text-[10px] text-[#4B6E5C]">
-                  {state.gmailConnected ? `Last scan: ${fmtTime(state.lastGmailScanAt)}` : 'Read-only opt-in'}
-                </p>
-              </div>
-            </div>
-          </div>
-          <p className="text-xs text-[#4B6E5C] leading-snug">
-            Reads only the last 30 days of receipts, bills, flights, exams &amp; appointments locally on this phone. Requires Google Cloud <code>gmail.readonly</code> scope.
-          </p>
-          <button
-            type="button"
-            disabled={busyKey !== null}
-            onClick={() =>
-              runAction('gmail_scan', async () => {
-                const res = await scanGmailForReceiptsAndEvents();
-                return `Scanned ${res.scanned} emails: +${res.expensesAdded} expenses, +${res.eventsAdded} events`;
-              })
-            }
-            className="w-full py-2.5 rounded-xl bg-[#B56338] text-white text-xs font-bold flex items-center justify-center gap-1.5 disabled:opacity-50"
-          >
-            <Mail className="w-3.5 h-3.5" />
-            {busyKey === 'gmail_scan'
-              ? 'Scanning Gmail...'
-              : state.gmailConnected
-                ? 'Scan Gmail Now'
-                : 'Enable & Scan Gmail'}
-          </button>
-        </section>
-
         {/* Google Cloud Setup Helper (live package name + SHA-1 copy) */}
         <section className="bg-white border border-[#CFE0D2] rounded-3xl overflow-hidden" data-gsap="card">
           <button
@@ -361,7 +320,7 @@ export default function GoogleEcosystemPage() {
                 )}
               </div>
               <p className="text-[10px] leading-relaxed text-[#5D7466]">
-                Enable <strong>Google Drive API</strong>, <strong>Google Calendar API</strong>, and <strong>Gmail API</strong>. While testing, add users under OAuth Consent Screen → Test Users.
+                Enable <strong>Google Drive API</strong> and <strong>Google Calendar API</strong> with scopes <code>drive.appdata</code>, <code>drive.file</code>, and <code>calendar.events</code>. Expense receipts are already tracked automatically on-device via SMS &amp; notifications.
               </p>
             </div>
           )}
