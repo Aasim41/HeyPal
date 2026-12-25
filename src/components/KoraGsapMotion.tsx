@@ -42,14 +42,15 @@ export function useKoraGsapEntrance(deps: React.DependencyList = []) {
       if (cards.length) {
         gsap.fromTo(
           cards,
-          { opacity: 0, y: 22 },
+          { opacity: 0, y: 20, scale: 0.94 },
           {
             opacity: 1,
             y: 0,
-            duration: 0.55,
-            stagger: 0.06,
+            scale: 1,
+            duration: 0.52,
+            stagger: { each: 0.045, from: 'start' },
             ease: 'power3.out',
-            clearProps: 'transform',
+            clearProps: 'transform,opacity',
           }
         );
       }

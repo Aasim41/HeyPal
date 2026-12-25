@@ -40,6 +40,7 @@ import {
   computeLevelFromXp,
   computePersonalizedPlan,
   ensureKoraProfile,
+  estimateCaloriesFromSteps,
   formatLitres,
   getMoneySnapshot,
   getTodayHealthLog,
@@ -60,6 +61,7 @@ import {
 } from '@/lib/db';
 import { getProactiveFollowUp } from '@/lib/koraCompanionEngine';
 import { computeAdaptiveSnapshot } from '@/lib/adaptiveEngine';
+import { scheduleTaskNotifications } from '@/lib/koraNotifications';
 import { emitDataUpdated, subscribeDataUpdated } from '@/lib/dataEvents';
 import { executeVoiceQuickAdd } from '@/lib/voiceQuickAdd';
 import { VoiceMicButton } from '@/components/VoiceMicButton';
@@ -122,6 +124,10 @@ export default function KoraHomePage() {
   const [recapOpen, setRecapOpen] = useState(false);
   const [quickJournal, setQuickJournal] = useState('');
   const [savingJournal, setSavingJournal] = useState(false);
+  const [newTaskTitle, setNewTaskTitle] = useState('');
+  const [newTaskTime, setNewTaskTime] = useState('');
+  const [todayWorkoutCals, setTodayWorkoutCals] = useState(0);
+  const [petBurst, setPetBurst] = useState(0);
 
   const scopeRef = useKoraGsapEntrance([Boolean(profile)]);
   const now = new Date();
@@ -138,14 +144,16 @@ export default function KoraHomePage() {
       return;
     }
     const today = todayISO();
-    const [h, m, allTasks, allHabits, focusList, todayMoods] = await Promise.all([
+    const [h, m, allTasks, allHabits, focusList, todayMoods, todayWorkouts] = await Promise.all([
       getTodayHealthLog(),
       getMoneySnapshot(),
       db.tasks.toArray().catch(() => []),
       db.habits.toArray().catch(() => []),
       db.focusSessions.toArray().catch(() => []),
       db.moodEntries.where('date').equals(today).toArray().catch(() => []),
+      db.workouts.where('date').equals(today).toArray().catch(() => []),
     ]);
+    setTodayWorkoutCals(todayWorkouts.reduce((s, w) => s + (w.caloriesEst || 0), 0));
 
     const open = allTasks.filter((t) => !t.completed);
     const done = allTasks.length - open.length;
@@ -186,13 +194,49 @@ export default function KoraHomePage() {
   }, [loadAll]);
 
   const handleCompanionTap = async () => {
-    setTapLine(COMPANION_TAPS[Math.floor(Math.random() * COMPANION_TAPS.length)]);
+    setPetBurst((n) => n + 1);
+    const first = (profile?.userName || '').split(' ')[0] || 'friend';
+    const replies = [
+      `Right here with you, ${first}!`,
+      adaptiveHint || 'Small steady steps beat stressful sprints.',
+      `Bond is climbing — keep showing up for yourself.`,
+      `Proud of you today. One calm tap at a time.`,
+    ];
+    setTapLine(replies[Math.floor(Math.random() * replies.length)]);
     setMood('excited');
     try {
-      const res = await awardXp(2, 1, { totalPetCount: (profile?.totalPetCount || 0) + 1 });
+      const res = await awardXp(3, 2, { totalPetCount: (profile?.totalPetCount || 0) + 1 });
       setProfile(res.profile);
+      toast.success(res.leveledUp ? `Level ${res.profile.level} reached!` : '+3 XP • Bond +2');
     } catch {}
     window.setTimeout(() => setMood('happy'), 1800);
+  };
+
+  const handleAddHomeTask = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = newTaskTitle.trim();
+    if (!clean) return;
+    await db.tasks.put({
+      id: generateId(),
+      title: clean,
+      priority: 'medium',
+      category: 'personal',
+      dueDate: todayISO(),
+      dueTime: newTaskTime || undefined,
+      leadMinutes: newTaskTime ? 10 : undefined,
+      completed: false,
+      created_at: nowISO(),
+    });
+    if (newTaskTime) {
+      await scheduleTaskNotifications();
+      toast.success(`Task scheduled for ${newTaskTime} (alert 10m before)`);
+    } else {
+      toast.success('Task added');
+    }
+    setNewTaskTitle('');
+    setNewTaskTime('');
+    emitDataUpdated('tasks');
+    loadAll();
   };
 
   const handleQuickMood = async (score: number, label: string, nextMood: KoraMoodState) => {
@@ -269,12 +313,15 @@ export default function KoraHomePage() {
 
   const habitsDone = habits.filter((h) => h.completedDates?.includes(today)).length;
   const habitsPct = habits.length > 0 ? Math.round((habitsDone / habits.length) * 100) : 0;
-  const tasksPct = totalTasksCount > 0 ? Math.round((doneTasksCount / totalTasksCount) * 100) : 100;
+  const tasksPct = totalTasksCount > 0 ? Math.round((doneTasksCount / totalTasksCount) * 100) : 0;
+  const focusGoalMin = Math.max(5, profile.defaultFocusMin || 25);
+  const focusPct = Math.min(100, Math.round((todayFocusMin / focusGoalMin) * 100));
+  const totalCaloriesBurned = estimateCaloriesFromSteps(stepsVal, health?.weightKg || profile.weightGoalKg || 68) + todayWorkoutCals;
   const isRestDay = (profile.restDays || []).includes(now.getDay());
 
   const scoreParts: number[] = [];
   if (goals.includes('health')) scoreParts.push(waterPct, stepPct);
-  if (!isRestDay) scoreParts.push(tasksPct, habitsPct);
+  if (!isRestDay) scoreParts.push(focusPct, habitsPct);
   if (goals.includes('wellness')) scoreParts.push(currentSlotLogged ? 100 : 0);
   const dailyScore = scoreParts.length ? Math.round(scoreParts.reduce((a, b) => a + b, 0) / scoreParts.length) : 0;
 
@@ -394,6 +441,7 @@ export default function KoraHomePage() {
                     auraId={profile.aura}
                     accessoryId={profile.accessory}
                     size={54}
+                    burstTrigger={petBurst}
                     onTap={handleCompanionTap}
                   />
                   <div className="flex-1 min-w-0 space-y-1">
@@ -559,12 +607,12 @@ export default function KoraHomePage() {
             </div>
             <div>
               <p className="font-display font-bold text-lg text-[#422616] leading-none">
-                {openTasks.length ? `${openTasks.length} open` : 'Clear'}
+                {todayFocusMin > 0 ? `${todayFocusMin} min` : '0 min'}
               </p>
-              <p className="text-[10px] text-[#8C5E44] mt-1">{todayFocusMin} min today</p>
+              <p className="text-[10px] text-[#8C5E44] mt-1">Goal {focusGoalMin}m today</p>
             </div>
             <div className="h-1.5 rounded-full bg-[#F1DECE] overflow-hidden">
-              <div className="h-full rounded-full bg-[#B56338] transition-all duration-300" style={{ width: `${tasksPct}%` }} />
+              <div className="h-full rounded-full bg-[#B56338] transition-all duration-300" style={{ width: `${focusPct}%` }} />
             </div>
           </div>
         </div>
@@ -642,6 +690,28 @@ export default function KoraHomePage() {
               </button>
             </div>
           </div>
+          <form onSubmit={handleAddHomeTask} className="flex gap-1.5 items-center">
+            <input
+              value={newTaskTitle}
+              onChange={(e) => setNewTaskTitle(e.target.value)}
+              placeholder="Add task (optional alert time)"
+              className="flex-1 min-w-0 rounded-xl bg-[#F8F5F1] border border-[#E5D8C9] px-3 py-2 text-xs text-[#3F2C21] outline-none"
+            />
+            <input
+              type="time"
+              value={newTaskTime}
+              onChange={(e) => setNewTaskTime(e.target.value)}
+              className="w-[82px] shrink-0 rounded-xl bg-[#F8F5F1] border border-[#E5D8C9] px-1.5 py-2 text-[10px] font-bold text-[#3F2C21] outline-none"
+              aria-label="Task reminder time"
+            />
+            <button
+              type="submit"
+              className="p-2 rounded-xl bg-[#3B628A] text-white shrink-0 active:scale-95"
+              aria-label="Add task"
+            >
+              <Plus className="w-4 h-4" />
+            </button>
+          </form>
           {openTasks.length === 0 ? (
             <p className="text-xs text-[#8A6D57]">
               Your task list is clear. Add a priority or start a {profile.defaultFocusMin || 25}-minute focus session.
@@ -655,6 +725,7 @@ export default function KoraHomePage() {
                   onClick={async () => {
                     await db.tasks.update(t.id, { completed: true });
                     await awardXp(10, 2);
+                    await scheduleTaskNotifications();
                     emitDataUpdated('tasks');
                     toast.success(`Done: ${t.title}`);
                     loadAll();
@@ -786,7 +857,7 @@ export default function KoraHomePage() {
               </div>
               <div className="p-3 rounded-2xl bg-[#E4F2EC] border border-[#C3E0D4]">
                 <p className="text-base font-bold text-[#193A30]">{stepsVal.toLocaleString()}</p>
-                <p className="text-[10px] text-[#456B5E]">Steps</p>
+                <p className="text-[10px] text-[#456B5E]">Steps • ~{totalCaloriesBurned} kcal</p>
               </div>
               <div className="p-3 rounded-2xl bg-[#FDF3EC] border border-[#ECCEB9]">
                 <p className="text-base font-bold text-[#422616]">{doneTasksCount}/{totalTasksCount} tasks</p>

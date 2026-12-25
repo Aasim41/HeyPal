@@ -13,6 +13,7 @@ interface KoraAvatarProps {
   size?: number;
   interactive?: boolean;
   onTap?: () => void;
+  burstTrigger?: number;
   className?: string;
 }
 
@@ -29,11 +30,14 @@ export function KoraAvatar({
   size = 88,
   interactive = true,
   onTap,
+  burstTrigger = 0,
   className = '',
 }: KoraAvatarProps) {
   const palette = getPaletteById(paletteId);
   const [blinking, setBlinking] = useState(false);
+  const [burstTick, setBurstTick] = useState(0);
   const boxRef = useRef<HTMLDivElement>(null);
+  const burstRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     let alive = true;
@@ -67,13 +71,60 @@ export function KoraAvatar({
     return () => ctx.revert();
   }, []);
 
+  useEffect(() => {
+    if (burstTrigger > 0) {
+      setBurstTick((t) => t + 1);
+      if (boxRef.current) {
+        gsap.fromTo(
+          boxRef.current,
+          { scale: 1, rotation: 0 },
+          {
+            keyframes: [
+              { scaleX: 1.12, scaleY: 0.88, rotation: -6, duration: 0.09 },
+              { scaleX: 0.94, scaleY: 1.1, rotation: 7, duration: 0.13 },
+              { scaleX: 1.04, scaleY: 0.96, rotation: -3, duration: 0.1 },
+              { scaleX: 1, scaleY: 1, rotation: 0, duration: 0.14 },
+            ],
+            ease: 'power2.out',
+          }
+        );
+      }
+    }
+  }, [burstTrigger]);
+
+  useEffect(() => {
+    if (burstTick === 0 || !burstRef.current) return;
+    const sparks = burstRef.current.querySelectorAll('[data-burst]');
+    gsap.fromTo(
+      sparks,
+      { opacity: 1, scale: 0.4, x: 0, y: 0 },
+      {
+        opacity: 0,
+        scale: 1.1,
+        x: (i) => [-26, 26, -18, 22, 0][i % 5],
+        y: (i) => [-28, -24, -40, -38, -46][i % 5],
+        duration: 0.72,
+        ease: 'power2.out',
+      }
+    );
+  }, [burstTick]);
+
   const handlePress = () => {
     if (!interactive) return;
+    setBurstTick((t) => t + 1);
     if (boxRef.current) {
       gsap.fromTo(
         boxRef.current,
-        { scale: 1 },
-        { scale: 0.92, duration: 0.1, yoyo: true, repeat: 1, ease: 'power2.inOut' }
+        { scale: 1, rotation: 0 },
+        {
+          keyframes: [
+            { scaleX: 1.12, scaleY: 0.88, rotation: -6, duration: 0.09 },
+            { scaleX: 0.94, scaleY: 1.1, rotation: 7, duration: 0.13 },
+            { scaleX: 1.04, scaleY: 0.96, rotation: -3, duration: 0.1 },
+            { scaleX: 1, scaleY: 1, rotation: 0, duration: 0.14 },
+          ],
+          ease: 'power2.out',
+        }
       );
     }
     onTap?.();
@@ -154,9 +205,27 @@ export function KoraAvatar({
       onClick={handlePress}
       role={interactive ? 'button' : undefined}
       aria-label="HeyPal companion mark"
-      className={`inline-flex items-center justify-center select-none ${interactive ? 'cursor-pointer touch-manipulation' : ''} ${className}`}
+      className={`relative inline-flex items-center justify-center select-none ${interactive ? 'cursor-pointer touch-manipulation' : ''} ${className}`}
       style={{ width: size, height: size }}
     >
+      {/* Flat geometric heart & spark burst on Pet/Tap (zero emojis, zero gradients) */}
+      <div ref={burstRef} className="pointer-events-none absolute inset-0 flex items-center justify-center overflow-visible">
+        <svg data-burst width="12" height="12" viewBox="0 0 16 16" className="opacity-0 absolute">
+          <path d="M8 14s-5.5-3.4-5.5-7.4A3.1 3.1 0 0 1 8 4.4a3.1 3.1 0 0 1 5.5 2.2C13.5 10.6 8 14 8 14Z" fill="#C95E73" />
+        </svg>
+        <svg data-burst width="10" height="10" viewBox="0 0 16 16" className="opacity-0 absolute">
+          <path d="M8 1l2 5 5 2-5 2-2 5-2-5-5-2 5-2 2-5Z" fill="#E89B4C" />
+        </svg>
+        <svg data-burst width="9" height="9" viewBox="0 0 16 16" className="opacity-0 absolute">
+          <circle cx="8" cy="8" r="5" fill="#2A6B4F" />
+        </svg>
+        <svg data-burst width="11" height="11" viewBox="0 0 16 16" className="opacity-0 absolute">
+          <path d="M8 14s-5.5-3.4-5.5-7.4A3.1 3.1 0 0 1 8 4.4a3.1 3.1 0 0 1 5.5 2.2C13.5 10.6 8 14 8 14Z" fill="#E89B4C" />
+        </svg>
+        <svg data-burst width="10" height="10" viewBox="0 0 16 16" className="opacity-0 absolute">
+          <path d="M8 1l2 5 5 2-5 2-2 5-2-5-5-2 5-2 2-5Z" fill="#2A6B4F" />
+        </svg>
+      </div>
       <svg
         width={size}
         height={size}

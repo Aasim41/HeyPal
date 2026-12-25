@@ -261,7 +261,7 @@ export function TasksHabitsPanel() {
     setNewHabitTime('');
     await scheduleHabitNotifications();
     emitDataUpdated('habits');
-    toast.success(`Habit added • reminds daily at ${formatTime12h(chosenTime)}`);
+    toast.success(`Habit added — tracked in tonight's habit check`);
     load();
   };
 
@@ -477,14 +477,8 @@ export function TasksHabitsPanel() {
             </div>
             <div className="flex items-center justify-between gap-2 text-[11px] text-[#7A6150] px-1">
               <span className="flex items-center gap-1 font-medium">
-                <Clock className="w-3.5 h-3.5 text-[#2A6B4F]" /> Reminder time (auto-spaced if blank)
+                <Clock className="w-3.5 h-3.5 text-[#2A6B4F]" /> One nightly reminder covers all pending habits
               </span>
-              <input
-                type="time"
-                value={newHabitTime}
-                onChange={(e) => setNewHabitTime(e.target.value)}
-                className="rounded-lg bg-[#FAF6F1] border border-[#E5D8C9] px-2 py-1 text-[11px] font-bold text-[#3F2C21] outline-none"
-              />
             </div>
           </form>
 
@@ -516,7 +510,6 @@ export function TasksHabitsPanel() {
                         <p className="text-sm font-bold text-[#3F2C21] truncate">{h.name}</p>
                         <p className="text-[11px] text-[#7A6150] truncate">
                           {h.streak}-day streak • Best {h.bestStreak}
-                          {h.reminderTime ? ` • ${formatTime12h(h.reminderTime)}` : ''}
                         </p>
                       </div>
                     </div>

@@ -43,6 +43,7 @@ import {
   awardXp,
   computePersonalizedPlan,
   ensureKoraProfile,
+  estimateCaloriesFromSteps,
   formatHeight,
   formatLitres,
   formatTime12h,
@@ -54,6 +55,7 @@ import {
 } from '@/lib/koraStore';
 import { cancelNotificationById, makeNumericId, scheduleMedicineWithResult } from '@/lib/koraNotifications';
 import { getStepSensorPermission, requestStepSensorPermission, syncPhoneStepsToHealthLog } from '@/lib/nativeStepCounter';
+import { formatScreenTime, getUsageStatsPermission, openUsageStatsSettings, syncScreenTimeAndSleep } from '@/lib/nativeScreenTime';
 import { subscribeDataUpdated } from '@/lib/dataEvents';
 import { appNavigate } from '@/lib/utils';
 import toast from 'react-hot-toast';
@@ -79,6 +81,7 @@ export function HealthPanel() {
   const [meds, setMeds] = useState<DBMedicine[]>([]);
   const [drawer, setDrawer] = useState<DrawerType>(null);
   const [stepPerm, setStepPerm] = useState<'granted' | 'denied' | 'prompt' | 'unavailable'>('unavailable');
+  const [usagePerm, setUsagePerm] = useState<'granted' | 'denied' | 'unavailable'>('unavailable');
 
   const [weightInput, setWeightInput] = useState('');
   const [hrInput, setHrInput] = useState('');
@@ -121,6 +124,12 @@ export function HealthPanel() {
         syncPhoneStepsToHealthLog().catch(() => {});
       }
     }).catch(() => {});
+    getUsageStatsPermission().then((perm) => {
+      setUsagePerm(perm);
+      if (perm === 'granted') {
+        syncScreenTimeAndSleep().catch(() => {});
+      }
+    }).catch(() => {});
     return subscribeDataUpdated((kind) => {
       if (kind === 'all' || kind === 'health' || kind === 'medicines') load();
     });
@@ -144,7 +153,9 @@ export function HealthPanel() {
   const sleepGoal = profile?.sleepGoalHours || plan.sleepGoalHours;
   const todayStr = todayISO();
   const todayWorkoutMins = workouts.filter((w) => w.date === todayStr).reduce((s, w) => s + w.durationMin, 0);
-  const todayCalories = workouts.filter((w) => w.date === todayStr).reduce((s, w) => s + w.caloriesEst, 0);
+  const todayWorkoutCals = workouts.filter((w) => w.date === todayStr).reduce((s, w) => s + w.caloriesEst, 0);
+  const autoStepCals = estimateCaloriesFromSteps(todayLog?.steps || 0, latestLoggedWeight || profile?.weightGoalKg || 68);
+  const todayTotalCals = autoStepCals + todayWorkoutCals;
 
   const waterPct = Math.min(100, Math.round(((todayLog?.waterMl || 0) / Math.max(1, waterGoal)) * 100));
   const stepPct = Math.min(100, Math.round(((todayLog?.steps || 0) / Math.max(1, stepGoal)) * 100));
@@ -340,7 +351,9 @@ export function HealthPanel() {
           </div>
           <div>
             <p className="font-display font-bold text-xl text-[#342645]">{todayLog?.sleepHours ? `${todayLog.sleepHours}h` : '—'}</p>
-            <p className="text-[11px] text-[#6B5A80]">Goal {sleepGoal}h • Auto</p>
+            <p className="text-[11px] text-[#6B5A80]">
+              {todayLog?.sleepSource === 'screen_analysis' ? 'Screen analysis' : `Goal ${sleepGoal}h • Auto`}
+            </p>
           </div>
         </div>
 
@@ -350,10 +363,39 @@ export function HealthPanel() {
             <span className="text-xs font-bold text-[#B56338]">{movePct}%</span>
           </div>
           <div>
-            <p className="font-display font-bold text-xl text-[#422616]">{todayWorkoutMins} min</p>
-            <p className="text-[11px] text-[#8C5E44]">~{todayCalories} kcal burned</p>
+            <p className="font-display font-bold text-xl text-[#422616]">~{todayTotalCals} kcal</p>
+            <p className="text-[11px] text-[#8C5E44]">{autoStepCals} steps + {todayWorkoutCals} workout</p>
           </div>
         </button>
+      </div>
+
+      {/* Screen Time & Passive Sleep Analysis Card */}
+      <div className="bg-white border border-[#DCD2EB] rounded-3xl p-4 flex items-center justify-between gap-3" data-gsap="card">
+        <div>
+          <p className="text-[11px] font-bold uppercase tracking-wider text-[#6B518A]">Screen Time &amp; Sleep</p>
+          <p className="font-display font-bold text-lg text-[#342645] mt-0.5">
+            {formatScreenTime(todayLog?.screenTimeMin)}
+          </p>
+          <p className="text-[11px] text-[#6B5A80]">
+            {usagePerm === 'granted'
+              ? todayLog?.sleepSource === 'screen_analysis'
+                ? 'Sleep auto-analyzed from phone rest window'
+                : 'Monitoring phone usage passively for sleep analysis'
+              : 'Enable Usage Access for automatic screen time & sleep analysis'}
+          </p>
+        </div>
+        {usagePerm !== 'granted' && usagePerm !== 'unavailable' && (
+          <button
+            type="button"
+            onClick={async () => {
+              await openUsageStatsSettings();
+              toast('Enable HeyPal under Usage Access, then return.');
+            }}
+            className="shrink-0 px-3 py-2 rounded-full bg-[#6B518A] text-white text-[11px] font-bold active:scale-95"
+          >
+            Allow
+          </button>
+        )}
       </div>
 
       {/* MERGED: Medicines & Supplements Card */}

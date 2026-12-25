@@ -68,8 +68,11 @@ export function suggestHabitReminderTime(name: string, existingTimes: string[]):
 }
 
 export function getHabitColor(habit: DBHabit, idx: number): string {
-  if (habit.color && habit.color.startsWith('#')) return habit.color;
-  return HABIT_PALETTE[idx % HABIT_PALETTE.length];
+  // Always ensure starter habits that previously shared legacy '#7A543B' get distinct vibrant colors
+  if (!habit.color || !habit.color.startsWith('#') || habit.color.toUpperCase() === '#7A543B') {
+    return HABIT_PALETTE[idx % HABIT_PALETTE.length];
+  }
+  return habit.color;
 }
 
 /**

@@ -12,7 +12,8 @@ import {
   type DBRecurringBill,
   type DBReminder,
 } from './db';
-import { addWater, awardXp, computeLevelFromXp, formatLitres } from './koraStore';
+import { addWater, awardXp, computeLevelFromXp, estimateCaloriesFromSteps, formatLitres } from './koraStore';
+import { formatScreenTime } from './nativeScreenTime';
 import { syncKoraWidgetSnapshot } from './koraWidgetBridge';
 import { emitDataUpdated } from './dataEvents';
 import { detectRecurringExpenses } from './recurringDetector';
@@ -22,10 +23,11 @@ export const ALARM_CHANNEL_ID = 'heypal_alarms_v2';
 export const AUTO_LOG_CHANNEL_ID = 'heypal_auto_logs_v2';
 const LEGACY_CHANNEL_IDS = ['heypal_alarms', 'heypal_auto_logs'];
 
-const STAGGERED_BASE_ID = 8100; // 8100..8129 fixed daily flow + sleep summary
+const STAGGERED_BASE_ID = 8100; // 8100..8129 schedule-synced daily flow + night habits + sleep summary
 const RECURRING_BASE_ID = 8200; // 8200..8229 auto-detected recurring spend warnings
-const HABIT_BASE_ID = 8300;     // 8300..8349 per-habit staggered reminders
+const HABIT_BASE_ID = 8300;     // 8300..8349 legacy cleanup + single consolidated night habit alert
 const PLANNER_BASE_ID = 8400;   // 8400..8449 Day Planner event notifications
+const TASK_BASE_ID = 8500;      // 8500..8549 task alerts on or before dueTime
 
 interface NotifActionItem {
   id: string;
@@ -84,6 +86,10 @@ const ACTION_MAP: Record<string, NotifActionItem[]> = {
   ],
   ACTION_HABIT: [
     { id: 'habit_done', title: 'Done' },
+    { id: 'morn_later', title: 'Later' },
+  ],
+  ACTION_TASK: [
+    { id: 'task_done', title: 'Done' },
     { id: 'morn_later', title: 'Later' },
   ],
 };
@@ -210,6 +216,13 @@ async function applyNotificationAction(actionId: string, extra: Record<string, a
       await db.reminders.update(extra.reminderId, { completed: true });
       emitDataUpdated('reminders');
       return 'Reminder marked done';
+    }
+
+    if (actionId === 'task_done' && extra.taskId) {
+      await db.tasks.update(extra.taskId, { completed: true });
+      await awardXp(10, 2);
+      emitDataUpdated('tasks');
+      return 'Task completed';
     }
 
     if (actionId === 'habit_done' && extra.habitId) {
@@ -450,6 +463,13 @@ export async function scheduleUserReminder(rem: DBReminder): Promise<number> {
   return res.notifId;
 }
 
+function timeOfDayLabel(hour: number): 'Morning' | 'Afternoon' | 'Evening' | 'Night' {
+  if (hour >= 5 && hour < 12) return 'Morning';
+  if (hour >= 12 && hour < 17) return 'Afternoon';
+  if (hour >= 17 && hour < 21) return 'Evening';
+  return 'Night';
+}
+
 function getRoleFocusLine(profile: DBKoraProfile): { morn: string; night: string } {
   const name = (profile.userName || '').trim().split(' ')[0] || 'there';
   switch (profile.occupation) {
@@ -498,26 +518,33 @@ export async function scheduleStaggeredDailyFlow(profile: DBKoraProfile): Promis
   }
 
   const firstName = (profile.userName || '').trim().split(' ')[0] || 'there';
+  const wakeMin = toMinutes(profile.wakeTime, '07:00');
+  const rawSleep = toMinutes(profile.sleepTime, '23:00');
+  const span = rawSleep > wakeMin ? rawSleep - wakeMin : 1440 - wakeMin + rawSleep;
   const waterGoalText = formatLitres(profile.waterGoalMl || 2500);
   const stepGoal = profile.stepGoal || 8000;
-  const roleCopy = getRoleFocusLine(profile);
   const isRestDay = (profile.restDays || []).includes(new Date().getDay());
   const today = todayISO();
   const lvl = computeLevelFromXp(profile.xp || 0);
   const xpRemaining = Math.max(0, lvl.nextLevelXp - lvl.currentLevelXp);
 
   // Pull today's live metrics for the end-of-day full summary notification
-  const [healthLog, allTasks, allHabits, todayMoods, todayTxs] = await Promise.all([
+  const [healthLog, allTasks, allHabits, todayMoods, todayTxs, todayWorkouts] = await Promise.all([
     db.healthLogs.get(`health_${today}`).catch(() => undefined),
     db.tasks.toArray().catch(() => []),
     db.habits.toArray().catch(() => []),
     db.moodEntries.where('date').equals(today).toArray().catch(() => []),
     db.transactions.where('date').equals(today).toArray().catch(() => []),
+    db.workouts.where('date').equals(today).toArray().catch(() => []),
   ]);
 
   const waterNow = formatLitres(healthLog?.waterMl || 0);
   const stepsNow = (healthLog?.steps || 0).toLocaleString();
+  const stepCals = estimateCaloriesFromSteps(healthLog?.steps || 0, healthLog?.weightKg || profile.weightGoalKg || 68);
+  const workoutCals = todayWorkouts.reduce((s, w) => s + (w.caloriesEst || 0), 0);
+  const totalCals = stepCals + workoutCals;
   const sleepNow = healthLog?.sleepHours ? `${healthLog.sleepHours}h` : `${profile.sleepGoalHours || 8}h`;
+  const screenText = formatScreenTime(healthLog?.screenTimeMin);
   const tasksDone = allTasks.filter((t) => t.completed).length;
   const tasksTotal = allTasks.length;
   const habitsDone = allHabits.filter((h) => h.completedDates?.includes(today)).length;
@@ -535,120 +562,42 @@ export async function scheduleStaggeredDailyFlow(profile: DBKoraProfile): Promis
     profile.currency === 'USD' ? '$' : profile.currency === 'EUR' ? '€' : profile.currency === 'GBP' ? '£' : profile.currency === 'AED' ? 'AED ' : '₹';
 
   const summaryTime = subtractMinutes(profile.sleepTime || '23:00', 20);
-  const summaryCompact = `Water ${waterNow} • Steps ${stepsNow} • Spent ${curSym}${spentToday.toLocaleString()}`;
+  const summaryCompact = `Water ${waterNow} • Burned ~${totalCals} kcal • Spent ${curSym}${spentToday.toLocaleString()}`;
   const summaryFull = [
     `Water: ${waterNow} / ${waterGoalText}`,
     `Steps: ${stepsNow} / ${stepGoal.toLocaleString()} (auto)`,
-    `Sleep: ${sleepNow} (auto)`,
+    `Calories burned: ~${totalCals} kcal (${stepCals} steps + ${workoutCals} workout)`,
+    `Sleep: ${sleepNow} (${healthLog?.sleepSource === 'screen_analysis' ? 'screen analysis' : 'auto'})`,
+    `Screen time: ${screenText}`,
     `Spent today: ${curSym}${spentToday.toLocaleString()}`,
-    `Tasks: ${tasksDone}/${tasksTotal} • Habits: ${habitsDone}/${habitsTotal}`,
+    `Habits: ${habitsDone}/${habitsTotal} • Tasks: ${tasksDone}/${tasksTotal}`,
     `Mood: ${moodText}`,
     `Bedtime: ${profile.sleepTime || '23:00'} — rest well, ${firstName}.`,
   ].join('\n');
 
   interface SlotSpec {
-    hour: number;
-    minute: number;
-    title: string;
-    body: string;
+    offsetMin: number;
+    kind: 'water' | 'mood' | 'level' | 'games' | 'summary';
     largeBody?: string;
     deepLink?: string;
     actionKey?: keyof typeof ACTION_MAP;
     enabled: boolean;
   }
 
-  // Fixed clock times for every activity + Games & Level exploration nudges;
-  // ONLY "Today's Summary" follows the user's sleep time.
-  // (Morning/Night routine checklist notifications removed since habits & planner have their own exact alerts.)
+  // EVERY notification is synced smoothly to wakeTime -> sleepTime,
+  // and its label ("Morning", "Afternoon", "Evening", "Night") is computed directly
+  // from its ACTUAL scheduled clock hour so 7 PM is always "Evening", never "Afternoon".
   const slots: SlotSpec[] = [
-    {
-      hour: 10,
-      minute: 0,
-      title: isRestDay ? `Easy morning, ${firstName}` : `Hydration check, ${firstName}`,
-      body: isRestDay ? `Rest day — sip water at your own pace (${waterGoalText}).` : `Tap below to log water toward ${waterGoalText}.`,
-      deepLink: 'https://localhost/life/health/',
-      actionKey: 'ACTION_WATER',
-      enabled: true,
-    },
-    {
-      hour: 11,
-      minute: 30,
-      title: 'Morning mood',
-      body: isRestDay ? `Hope your rest day started calmly, ${firstName}.` : `How is your morning going, ${firstName}?`,
-      deepLink: 'https://localhost/life/mind/',
-      actionKey: 'ACTION_MOOD',
-      enabled: true,
-    },
-    {
-      hour: 12,
-      minute: 30,
-      title: `Level ${lvl.level} • ${xpRemaining} XP to go`,
-      body: `Take a quick 1-min brain break inside Grow to earn XP & climb to Level ${lvl.level + 1}!`,
-      deepLink: 'https://localhost/play/',
-      enabled: true,
-    },
-    {
-      hour: 13,
-      minute: 30,
-      title: 'Midday water',
-      body: `One quick tap keeps you steady toward ${waterGoalText}.`,
-      deepLink: 'https://localhost/life/health/',
-      actionKey: 'ACTION_WATER',
-      enabled: true,
-    },
-    {
-      hour: 15,
-      minute: 30,
-      title: 'Afternoon mood',
-      body: 'Quick check-in — tap a button below right from the shade.',
-      deepLink: 'https://localhost/life/mind/',
-      actionKey: 'ACTION_MOOD',
-      enabled: !isRestDay,
-    },
-    {
-      hour: 17,
-      minute: 0,
-      title: 'Afternoon water',
-      body: `Almost there on ${waterGoalText} today.`,
-      deepLink: 'https://localhost/life/health/',
-      actionKey: 'ACTION_WATER',
-      enabled: true,
-    },
-    {
-      hour: 18,
-      minute: 30,
-      title: `Games & rewards waiting, ${firstName}`,
-      body: `Play Tap Target, Memory, or Word Scramble to boost your bond & unlock new buddy looks!`,
-      deepLink: 'https://localhost/play/',
-      enabled: true,
-    },
-    {
-      hour: 19,
-      minute: 45,
-      title: 'Evening water',
-      body: `Final nudge toward ${waterGoalText} before bedtime.`,
-      deepLink: 'https://localhost/life/health/',
-      actionKey: 'ACTION_WATER',
-      enabled: !isRestDay,
-    },
-    {
-      hour: 20,
-      minute: 30,
-      title: 'Evening mood & journal',
-      body: `How did today feel overall, ${firstName}?`,
-      deepLink: 'https://localhost/life/mind/',
-      actionKey: 'ACTION_MOOD',
-      enabled: true,
-    },
-    {
-      hour: summaryTime.hour,
-      minute: summaryTime.minute,
-      title: `Today's Summary, ${firstName}`,
-      body: summaryCompact,
-      largeBody: summaryFull,
-      deepLink: 'https://localhost/life/review/',
-      enabled: true,
-    },
+    { offsetMin: Math.round(span * 0.12), kind: 'water', deepLink: 'https://localhost/life/health/', actionKey: 'ACTION_WATER', enabled: true },
+    { offsetMin: Math.round(span * 0.24), kind: 'mood', deepLink: 'https://localhost/life/mind/', actionKey: 'ACTION_MOOD', enabled: true },
+    { offsetMin: Math.round(span * 0.34), kind: 'level', deepLink: 'https://localhost/play/', enabled: true },
+    { offsetMin: Math.round(span * 0.44), kind: 'water', deepLink: 'https://localhost/life/health/', actionKey: 'ACTION_WATER', enabled: true },
+    { offsetMin: Math.round(span * 0.56), kind: 'mood', deepLink: 'https://localhost/life/mind/', actionKey: 'ACTION_MOOD', enabled: !isRestDay },
+    { offsetMin: Math.round(span * 0.66), kind: 'water', deepLink: 'https://localhost/life/health/', actionKey: 'ACTION_WATER', enabled: true },
+    { offsetMin: Math.round(span * 0.76), kind: 'games', deepLink: 'https://localhost/play/', enabled: true },
+    { offsetMin: Math.round(span * 0.85), kind: 'water', deepLink: 'https://localhost/life/health/', actionKey: 'ACTION_WATER', enabled: !isRestDay },
+    { offsetMin: Math.max(60, span - 95), kind: 'mood', deepLink: 'https://localhost/life/mind/', actionKey: 'ACTION_MOOD', enabled: true },
+    { offsetMin: Math.max(15, span - 20), kind: 'summary', largeBody: summaryFull, deepLink: 'https://localhost/life/review/', enabled: true },
   ];
 
   const active = slots.filter((s) => s.enabled);
@@ -659,18 +608,44 @@ export async function scheduleStaggeredDailyFlow(profile: DBKoraProfile): Promis
       try {
         await ensureKoraNotificationChannel();
         await HeyPalNotif.scheduleSilent({
-          notifications: active.map((slot, idx) => ({
-            id: STAGGERED_BASE_ID + idx,
-            title: slot.title,
-            body: slot.body,
-            largeBody: slot.largeBody,
-            channelId: AUTO_LOG_CHANNEL_ID,
-            deepLink: slot.deepLink,
-            actions: slot.actionKey ? ACTION_MAP[slot.actionKey] : undefined,
-            repeats: true,
-            hour: slot.hour,
-            minute: slot.minute,
-          })),
+          notifications: active.map((slot, idx) => {
+            const { hour, minute } = slot.kind === 'summary' ? summaryTime : fromMinutes(wakeMin + slot.offsetMin);
+            const tod = timeOfDayLabel(hour);
+            let title = '';
+            let body = '';
+
+            if (slot.kind === 'water') {
+              title = `${tod} water check, ${firstName}`;
+              body = isRestDay
+                ? `Rest day — sip at your own pace toward ${waterGoalText}.`
+                : `Tap below to log water toward ${waterGoalText}.`;
+            } else if (slot.kind === 'mood') {
+              title = `${tod} mood check`;
+              body = `How is your ${tod.toLowerCase()} going, ${firstName}?`;
+            } else if (slot.kind === 'level') {
+              title = `Level ${lvl.level} • ${xpRemaining} XP to go`;
+              body = `${tod} brain break — play a 1-min game to reach Level ${lvl.level + 1}!`;
+            } else if (slot.kind === 'games') {
+              title = `${tod} challenge & buddy rewards`;
+              body = `Explore Grow, boost your bond, and unlock new buddy styles!`;
+            } else {
+              title = `Today's Summary, ${firstName}`;
+              body = summaryCompact;
+            }
+
+            return {
+              id: STAGGERED_BASE_ID + idx,
+              title,
+              body,
+              largeBody: slot.largeBody,
+              channelId: AUTO_LOG_CHANNEL_ID,
+              deepLink: slot.deepLink,
+              actions: slot.actionKey ? ACTION_MAP[slot.actionKey] : undefined,
+              repeats: true,
+              hour,
+              minute,
+            };
+          }),
         });
       } catch (err) {
         console.warn('scheduleStaggeredDailyFlow failed:', err);
@@ -770,44 +745,96 @@ export async function scheduleBillReminder(bill: DBRecurringBill): Promise<numbe
   return notifId;
 }
 
+/**
+ * Sends ONE consolidated nightly reminder for habits (instead of nagging one-by-one).
+ * Fires 55 minutes before the user's configured sleepTime.
+ */
 export async function scheduleHabitNotifications(): Promise<number> {
   if (!Capacitor.isNativePlatform()) return 0;
   const state = await getKoraNotificationPermissionState();
   if (state !== 'granted') return 0;
 
   await ensureKoraNotificationChannel();
+  // Always clear all legacy per-habit IDs so only the single nightly recap fires
   await HeyPalNotif.cancelSilent({ ids: Array.from({ length: 50 }, (_, i) => HABIT_BASE_ID + i) }).catch(() => {});
 
-  const habits = await db.habits.toArray().catch(() => []);
+  const [profile, habits] = await Promise.all([
+    db.koraProfile.get('kora').catch(() => undefined),
+    db.habits.toArray().catch(() => []),
+  ]);
   if (habits.length === 0) return 0;
 
-  const usedTimes: string[] = [];
+  const today = todayISO();
+  const pending = habits.filter((h) => !h.completedDates?.includes(today));
+  const { hour, minute } = subtractMinutes(profile?.sleepTime || '23:00', 55);
+  const tod = timeOfDayLabel(hour);
+
+  const previewNames = (pending.length > 0 ? pending : habits)
+    .slice(0, 4)
+    .map((h) => h.name)
+    .join(', ');
+
+  await HeyPalNotif.scheduleSilent({
+    notifications: [
+      {
+        id: HABIT_BASE_ID,
+        title: `${tod} habits check`,
+        body:
+          pending.length > 0
+            ? `${pending.length} left to log today: ${previewNames}`
+            : `Check in on your ${habits.length} habits before sleep.`,
+        channelId: AUTO_LOG_CHANNEL_ID,
+        deepLink: 'https://localhost/life/tasks/',
+        repeats: true,
+        hour,
+        minute,
+      },
+    ],
+  }).catch(() => {});
+  return 1;
+}
+
+/**
+ * Schedules exact notifications for Tasks on or before their scheduled dueTime.
+ */
+export async function scheduleTaskNotifications(): Promise<number> {
+  if (!Capacitor.isNativePlatform()) return 0;
+  const state = await getKoraNotificationPermissionState();
+  if (state !== 'granted') return 0;
+
+  await ensureKoraNotificationChannel();
+  await HeyPalNotif.cancelSilent({ ids: Array.from({ length: 50 }, (_, i) => TASK_BASE_ID + i) }).catch(() => {});
+
+  const tasks = await db.tasks.toArray().catch(() => []);
+  const nowMs = Date.now();
   const payload: SilentNotifPayload[] = [];
 
-  for (let i = 0; i < habits.length && i < 40; i++) {
-    const h = habits[i];
-    let rTime = h.reminderTime;
-    if (!rTime) {
-      rTime = suggestHabitReminderTime(h.name, usedTimes);
-      await db.habits.update(h.id, { reminderTime: rTime }).catch(() => {});
-    }
-    usedTimes.push(rTime);
-    const { hour, minute } = subtractMinutes(rTime, 0);
+  for (const t of tasks) {
+    if (t.completed || !t.dueTime) continue;
+    const dateStr = t.dueDate || todayISO();
+    const [y, m, d] = dateStr.split('-').map((n) => parseInt(n, 10));
+    const adv = Math.max(0, t.leadMinutes || 0);
+    const { hour, minute } = subtractMinutes(t.dueTime, adv);
+    const fireAt = new Date(y, (m || 1) - 1, d || 1, hour, minute, 0, 0).getTime();
+    if (fireAt <= nowMs + 5000) continue;
+    if (payload.length >= 45) break;
+
     payload.push({
-      id: HABIT_BASE_ID + i,
-      title: `Habit check: ${h.name}`,
-      body: h.streak > 0 ? `Keep your ${h.streak}-day streak going — tap Done right here.` : 'One tap below to check off today.',
-      channelId: AUTO_LOG_CHANNEL_ID,
-      deepLink: 'https://localhost/life/tasks/',
-      actions: ACTION_MAP.ACTION_HABIT,
-      extra: { habitId: h.id },
-      repeats: true,
-      hour,
-      minute,
+      id: TASK_BASE_ID + payload.length,
+      title: `Task: ${t.title}`,
+      body: adv > 0 ? `Due in ${adv} min (${t.dueTime})` : 'Scheduled task is due now.',
+      channelId: ALARM_CHANNEL_ID,
+      deepLink: 'https://localhost/kora/',
+      actions: ACTION_MAP.ACTION_TASK,
+      extra: { taskId: t.id },
+      repeats: false,
+      atMs: fireAt,
     });
   }
 
-  await HeyPalNotif.scheduleSilent({ notifications: payload }).catch(() => {});
+  if (payload.length > 0) {
+    await HeyPalNotif.scheduleSilent({ notifications: payload }).catch(() => {});
+  }
   return payload.length;
 }
 
@@ -862,6 +889,7 @@ export async function rescheduleAllKoraNotifications(profile: DBKoraProfile): Pr
 
   await scheduleStaggeredDailyFlow(profile);
   await scheduleHabitNotifications();
+  await scheduleTaskNotifications();
   await scheduleDayPlannerNotifications();
   for (const r of reminders) {
     if (r.enabled !== false) await scheduleAlarmWithResult(r);

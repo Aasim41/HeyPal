@@ -199,6 +199,9 @@ export interface DBTask {
   priority: KoraTaskPriority;
   category: KoraTaskCategory;
   dueDate?: string;
+  dueTime?: string;      // "17:30"
+  leadMinutes?: number;  // 0 (at time), 10, 15, 30
+  notifId?: number;
   completed: boolean;
   created_at: string;
 }
@@ -314,6 +317,8 @@ export interface DBHealthLog {
   sleepHours: number;
   sleepQuality: number;  // 0..5 (0 = not logged)
   steps: number;
+  screenTimeMin?: number;
+  sleepSource?: 'auto_schedule' | 'screen_analysis';
   weightKg?: number;
   restingHr?: number;
   symptoms: string[];

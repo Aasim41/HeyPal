@@ -16,6 +16,7 @@ import {
   rescheduleAllKoraNotifications,
 } from '@/lib/koraNotifications';
 import { syncPhoneStepsToHealthLog } from '@/lib/nativeStepCounter';
+import { syncScreenTimeAndSleep } from '@/lib/nativeScreenTime';
 import { syncKoraWidgetSnapshot } from '@/lib/koraWidgetBridge';
 import { appNavigate } from '@/lib/utils';
 import toast from 'react-hot-toast';
@@ -87,6 +88,7 @@ export function KoraNotificationBootstrap() {
             } catch {}
           }
           await syncPhoneStepsToHealthLog({ requestIfNeeded: askSteps });
+          await syncScreenTimeAndSleep();
         }
 
         await syncKoraWidgetSnapshot();

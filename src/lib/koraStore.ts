@@ -687,6 +687,8 @@ export async function completeOnboarding(payload: CompleteOnboardingPayload): Pr
 
   const existingHabits = await db.habits.toArray().catch(() => []);
   const existingNames = new Set(existingHabits.map((h) => h.name.toLowerCase()));
+const STARTER_HABIT_COLORS = ['#2A6B4F', '#3B628A', '#6B518A', '#B56338', '#1E7585', '#9E6E2B', '#A84D64'];
+  let colorIdx = existingHabits.length;
   for (const hName of payload.starterHabits) {
     const clean = hName.trim();
     if (!clean || existingNames.has(clean.toLowerCase())) continue;
@@ -694,12 +696,13 @@ export async function completeOnboarding(payload: CompleteOnboardingPayload): Pr
       id: generateId(),
       name: clean,
       icon: 'check',
-      color: '#7A543B',
+      color: STARTER_HABIT_COLORS[colorIdx % STARTER_HABIT_COLORS.length],
       streak: 0,
       bestStreak: 0,
       completedDates: [],
       created_at: nowISO(),
     });
+    colorIdx += 1;
   }
 
   const users = await db.users.toArray().catch(() => []);
@@ -900,6 +903,12 @@ export async function autoRecordTodaySleep(profile: DBKoraProfile, date = todayI
 
   // Record automatically once morning arrives (or immediately if no sleep exists yet for today)
   return saveHealthLog({ sleepHours: clampedHrs, sleepQuality: quality }, date);
+}
+
+export function estimateCaloriesFromSteps(steps: number, weightKg = 68): number {
+  const safeSteps = Math.max(0, Number(steps) || 0);
+  const weightFactor = Math.max(0.6, Math.min(1.9, (weightKg || 68) / 68));
+  return Math.round(safeSteps * 0.04 * weightFactor);
 }
 
 export async function logWorkout(input: {
