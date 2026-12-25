@@ -15,6 +15,9 @@ import {
   Bell,
   Gamepad2,
   CalendarClock,
+  HardDrive,
+  Calendar,
+  ShieldCheck,
 } from 'lucide-react';
 import { LuminaLogo } from '@/components/LuminaLogo';
 import { ClockTimePicker } from '@/components/ClockTimePicker';
@@ -31,13 +34,20 @@ import {
 } from '@/lib/koraStore';
 import { db, generateId, nowISO, todayISO, type FitnessGoal, type KoraPersona, type UserGender } from '@/lib/db';
 import { requestAllOnboardingPermissions } from '@/lib/onboardingPermissions';
+import {
+  backupAllToGoogleDrive,
+  connectGoogleCore,
+  isGoogleAuthNativePlatform,
+  loadGoogleSyncState,
+  syncGoogleCalendarTwoWay,
+} from '@/lib/googleEcosystem';
 import { appNavigate } from '@/lib/utils';
 import toast from 'react-hot-toast';
 
 type GoalId = 'money' | 'health' | 'focus' | 'wellness';
 type OccupationId = 'student' | 'working' | 'freelancer' | 'business' | 'other';
 type ActivityId = 'sedentary' | 'light' | 'moderate' | 'active';
-type StepId = 'welcome' | 'about' | 'goals' | 'role' | 'money' | 'health' | 'routine';
+type StepId = 'welcome' | 'about' | 'goals' | 'role' | 'money' | 'health' | 'routine' | 'google';
 
 const INCLUDED_FEATURES = [
   { title: 'Money & Expenses', sub: 'Auto SMS/UPI & safe daily limit', icon: Wallet, color: '#2A6B4F', bg: '#E8F3EC' },
@@ -113,11 +123,13 @@ export default function OnboardingPage() {
   const [dailyReminders, setDailyReminders] = useState(true);
   const [persona] = useState<KoraPersona>('bestie');
   const [selectedHabits, setSelectedHabits] = useState<string[]>([]);
+  const [googleEmail, setGoogleEmail] = useState<string>('');
+  const [googleBusy, setGoogleBusy] = useState(false);
 
   const contentRef = useRef<HTMLDivElement>(null);
 
   const steps = useMemo<StepId[]>(() => {
-    return ['welcome', 'about', 'goals', 'money', 'health', 'routine'];
+    return ['welcome', 'about', 'goals', 'money', 'health', 'routine', 'google'];
   }, []);
 
   const currentStep: StepId = steps[Math.min(stepIdx, steps.length - 1)];
@@ -168,6 +180,8 @@ export default function OnboardingPage() {
       if (p.sleepTime) setSleepTime(p.sleepTime);
       if (p.defaultFocusMin) setDefaultFocusMin(p.defaultFocusMin);
     });
+    const gs = loadGoogleSyncState();
+    if (gs.email) setGoogleEmail(gs.email);
   }, []);
 
   useEffect(() => {
@@ -177,6 +191,7 @@ export default function OnboardingPage() {
 
   const theme = useMemo(() => {
     if (currentStep === 'money') return { bg: '#F4F7F4', accent: '#2D5241', soft: '#E5EFE8' };
+    if (currentStep === 'google') return { bg: '#F3F7F4', accent: '#2A6B4F', soft: '#E5F0E8' };
     if (currentStep === 'health') {
       return gender === 'female'
         ? { bg: '#FAF2F4', accent: '#8A4557', soft: '#F3E3E7' }
@@ -572,6 +587,80 @@ export default function OnboardingPage() {
             </div>
           </div>
         )}
+
+        {/* 8. GOOGLE DRIVE & CALENDAR (Optional, onboarding-only connection) */}
+        {currentStep === 'google' && (
+          <div className="space-y-4">
+            <div>
+              <h2 className="font-display font-bold text-2xl">Connect Google?</h2>
+              <p className="text-xs text-[#4B6E5C] mt-1 leading-relaxed">
+                Optional — link your own Google Drive and Calendar once here so everything stays backed up and synced automatically.
+              </p>
+            </div>
+
+            <div className="space-y-2.5">
+              <div className="p-3.5 rounded-2xl bg-white border border-[#CFE0D2] flex items-start gap-3">
+                <span className="w-9 h-9 rounded-xl bg-[#EAF4F6] text-[#1E7585] flex items-center justify-center shrink-0">
+                  <HardDrive className="w-4 h-4" />
+                </span>
+                <div>
+                  <p className="text-xs font-bold text-[#1A382B]">Google Drive Backup</p>
+                  <p className="text-[11px] text-[#4B6E5C]">Saves your encrypted backup, reminders &amp; monthly PDFs to your own Drive.</p>
+                </div>
+              </div>
+
+              <div className="p-3.5 rounded-2xl bg-white border border-[#CFE0D2] flex items-start gap-3">
+                <span className="w-9 h-9 rounded-xl bg-[#EEF4FA] text-[#3B628A] flex items-center justify-center shrink-0">
+                  <Calendar className="w-4 h-4" />
+                </span>
+                <div>
+                  <p className="text-xs font-bold text-[#1A382B]">2-Way Google Calendar</p>
+                  <p className="text-[11px] text-[#4B6E5C]">Syncs Day Planner events, exams, reminders &amp; buddy focus prep alerts.</p>
+                </div>
+              </div>
+            </div>
+
+            {googleEmail ? (
+              <div className="p-3.5 rounded-2xl bg-[#E3F1EA] border border-[#9ECDB6] flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-[#1D7A5F] flex items-center gap-1.5 truncate">
+                  <Check className="w-4 h-4 shrink-0" /> Connected: {googleEmail}
+                </span>
+              </div>
+            ) : (
+              <button
+                type="button"
+                disabled={googleBusy}
+                onClick={async () => {
+                  if (!isGoogleAuthNativePlatform()) {
+                    toast('Google Sign-In runs inside the HeyPal Android APK');
+                    return;
+                  }
+                  setGoogleBusy(true);
+                  try {
+                    const st = await connectGoogleCore();
+                    setGoogleEmail(st.email || 'Google account linked');
+                    toast.success('Drive & Calendar connected');
+                    // Kick off initial backup & calendar sync silently
+                    backupAllToGoogleDrive().catch(() => {});
+                    syncGoogleCalendarTwoWay().catch(() => {});
+                  } catch (err: any) {
+                    toast.error(err?.message || 'Could not connect Google');
+                  } finally {
+                    setGoogleBusy(false);
+                  }
+                }}
+                className="w-full py-3.5 rounded-2xl bg-[#2A6B4F] text-white text-sm font-bold flex items-center justify-center gap-2 active:scale-[0.98] disabled:opacity-60"
+              >
+                <ShieldCheck className="w-4 h-4" />
+                {googleBusy ? 'Connecting...' : 'Connect Drive & Calendar'}
+              </button>
+            )}
+
+            <p className="text-[10px] text-[#5D7466] leading-relaxed text-center">
+              Zero third-party servers. You can revoke access anytime inside Google Account settings or skip and finish setup now.
+            </p>
+          </div>
+        )}
       </div>
 
       {/* Bottom CTA */}
@@ -587,7 +676,7 @@ export default function OnboardingPage() {
           </button>
         ) : (
           <button type="button" onClick={handleFinish} className="flex-1 h-12 rounded-full text-white font-bold text-sm flex items-center justify-center gap-2 active:scale-95" style={{ backgroundColor: theme.accent }}>
-            <Check className="w-4 h-4" /> Build My Plan
+            <Check className="w-4 h-4" /> {googleEmail ? 'Build My Plan' : 'Skip & Build Plan'}
           </button>
         )}
       </div>
