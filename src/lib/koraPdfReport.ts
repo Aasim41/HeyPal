@@ -5,7 +5,7 @@ import autoTable from 'jspdf-autotable';
 import { db, todayISO } from './db';
 import { currencySymbol, ensureKoraProfile, formatLitres } from './koraStore';
 
-export async function downloadMonthlyPdfReport(): Promise<void> {
+export async function buildMonthlyPdfReport(): Promise<{ doc: jsPDF; filename: string; blob: Blob }> {
   const monthPrefix = todayISO().slice(0, 7);
   const [profile, txs, healthLogs, workouts, focusSessions, tasks, moods] = await Promise.all([
     ensureKoraProfile(),
@@ -97,5 +97,12 @@ export async function downloadMonthlyPdfReport(): Promise<void> {
     });
   }
 
-  doc.save(`heypal-monthly-report-${monthPrefix}.pdf`);
+  const filename = `heypal-monthly-report-${monthPrefix}.pdf`;
+  const blob = doc.output('blob');
+  return { doc, filename, blob };
+}
+
+export async function downloadMonthlyPdfReport(): Promise<void> {
+  const { doc, filename } = await buildMonthlyPdfReport();
+  doc.save(filename);
 }
