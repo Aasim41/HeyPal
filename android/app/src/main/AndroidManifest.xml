@@ -53,13 +53,40 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths"></meta-data>
         </provider>
-        <receiver android:name=".LuminaWidget" android:exported="true">
+        <receiver android:name=".LuminaWidget" android:label="@string/widget_daily_label" android:exported="true">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/lumina_widget_info" />
+        </receiver>
+
+        <receiver android:name=".HeyPalHabitsWidget" android:label="@string/widget_habits_label" android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/heypal_widget_habits_info" />
+        </receiver>
+
+        <receiver android:name=".HeyPalHealthWidget" android:label="@string/widget_health_label" android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/heypal_widget_health_info" />
+        </receiver>
+
+        <receiver android:name=".HeyPalCompanionWidget" android:label="@string/widget_companion_label" android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/heypal_widget_companion_info" />
         </receiver>
 
         <receiver android:name=".SmsReceiver" android:exported="true" android:permission="android.permission.BROADCAST_SMS">

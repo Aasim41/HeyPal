@@ -219,6 +219,22 @@ export const KORA_ACCESSORIES = [
   { id: 'star_pin', name: 'Star Pin', unlockLevel: 6 },
 ];
 
+export const KORA_EYE_STYLES = [
+  { id: 'pill', name: 'Pill', unlockLevel: 1 },
+  { id: 'dots', name: 'Dots', unlockLevel: 1 },
+  { id: 'arcs', name: 'Happy', unlockLevel: 1 },
+  { id: 'wink', name: 'Wink', unlockLevel: 2 },
+  { id: 'spark', name: 'Star', unlockLevel: 3 },
+  { id: 'calm', name: 'Zen', unlockLevel: 2 },
+];
+
+export const KORA_CHEEK_STYLES = [
+  { id: 'none', name: 'None', unlockLevel: 1 },
+  { id: 'blush', name: 'Blush', unlockLevel: 1 },
+  { id: 'freckles', name: 'Freckles', unlockLevel: 2 },
+  { id: 'dots', name: 'Spots', unlockLevel: 3 },
+];
+
 export interface KoraBadge {
   id: string;
   name: string;

@@ -440,6 +440,8 @@ export default function KoraHomePage() {
                     paletteId={profile.palette}
                     auraId={profile.aura}
                     accessoryId={profile.accessory}
+                    eyeStyle={profile.eyeStyle}
+                    cheekStyle={profile.cheekStyle}
                     size={54}
                     burstTrigger={petBurst}
                     onTap={handleCompanionTap}

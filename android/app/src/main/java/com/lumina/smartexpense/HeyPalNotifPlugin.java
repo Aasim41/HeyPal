@@ -135,4 +135,10 @@ public class HeyPalNotifPlugin extends Plugin {
         ret.put("actions", out);
         call.resolve(ret);
     }
+
+    @PluginMethod
+    public void refreshWidgets(PluginCall call) {
+        HeyPalWidgetRefresh.refreshAll(getContext());
+        call.resolve();
+    }
 }

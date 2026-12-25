@@ -33,6 +33,8 @@ import {
 import {
   ensureKoraProfile,
   KORA_ACCESSORIES,
+  KORA_CHEEK_STYLES,
+  KORA_EYE_STYLES,
   KORA_FRAMES,
   KORA_PALETTES,
   updateKoraProfile,
@@ -84,6 +86,8 @@ export default function CompanionChatPage() {
   const [paletteId, setPaletteId] = useState('latte');
   const [frameId, setFrameId] = useState('square');
   const [accId, setAccId] = useState('none');
+  const [eyeStyleId, setEyeStyleId] = useState('pill');
+  const [cheekStyleId, setCheekStyleId] = useState('none');
 
   const bottomRef = useRef<HTMLDivElement>(null);
 
@@ -109,6 +113,8 @@ export default function CompanionChatPage() {
     setPaletteId(p.palette || 'latte');
     setFrameId(p.aura || 'square');
     setAccId(p.accessory || 'none');
+    setEyeStyleId(p.eyeStyle || 'pill');
+    setCheekStyleId(p.cheekStyle || 'none');
     setMemories(decMems);
 
     // Seed welcome or proactive follow-up respectfully (no guilt-tripping)
@@ -227,6 +233,8 @@ export default function CompanionChatPage() {
       palette: paletteId,
       aura: frameId,
       accessory: accId,
+      eyeStyle: eyeStyleId,
+      cheekStyle: cheekStyleId,
       aiProvider: 'offline',
     });
     setProfile(updated);
@@ -273,7 +281,16 @@ export default function CompanionChatPage() {
             <button type="button" onClick={() => appNavigate('/kora/')} className="w-9 h-9 rounded-full bg-white border border-[#E8D2BB] flex items-center justify-center text-[#7A543B] shrink-0 active:scale-95" aria-label="Back to Home">
               <ArrowLeft className="w-4 h-4" />
             </button>
-            <KoraAvatar mood={mood} paletteId={profile?.palette} auraId={profile?.aura} accessoryId={profile?.accessory} size={38} interactive={false} />
+            <KoraAvatar
+              mood={mood}
+              paletteId={profile?.palette}
+              auraId={profile?.aura}
+              accessoryId={profile?.accessory}
+              eyeStyle={profile?.eyeStyle}
+              cheekStyle={profile?.cheekStyle}
+              size={38}
+              interactive={false}
+            />
             <div className="min-w-0">
               <div className="flex items-center gap-1.5">
                 <h1 className="font-display font-bold text-base text-[#3F2C21] truncate">{displayName}</h1>
@@ -514,7 +531,16 @@ export default function CompanionChatPage() {
             </div>
 
             <div className="flex items-center gap-3 p-3 rounded-2xl bg-[#FFF6EB] border border-[#E8CBB0]">
-              <KoraAvatar mood="happy" paletteId={paletteId} auraId={frameId} accessoryId={accId} size={56} interactive={false} />
+              <KoraAvatar
+                mood="happy"
+                paletteId={paletteId}
+                auraId={frameId}
+                accessoryId={accId}
+                eyeStyle={eyeStyleId}
+                cheekStyle={cheekStyleId}
+                size={56}
+                interactive={false}
+              />
               <div className="flex-1">
                 <label className="text-[10px] font-bold uppercase text-[#8A6D57]">Buddy Name</label>
                 <input value={buddyName} onChange={(e) => setBuddyName(e.target.value)} maxLength={20} className="w-full mt-0.5 rounded-xl bg-white border border-[#E8CBB0] px-3 py-1.5 text-sm font-bold outline-none" />
@@ -552,6 +578,20 @@ export default function CompanionChatPage() {
                 {KORA_ACCESSORIES.map((a) => (
                   <button key={a.id} type="button" onClick={() => setAccId(a.id)} className={`px-2.5 py-1 rounded-full text-[10px] font-bold border ${accId === a.id ? 'bg-[#B5673B] text-white border-[#B5673B]' : 'bg-white text-[#7A543B] border-[#E3D4C5]'}`}>
                     {a.name}
+                  </button>
+                ))}
+              </div>
+              <div className="flex gap-1.5 flex-wrap mt-2">
+                {KORA_EYE_STYLES.map((ey) => (
+                  <button key={ey.id} type="button" onClick={() => setEyeStyleId(ey.id)} className={`px-2.5 py-1 rounded-full text-[10px] font-bold border ${eyeStyleId === ey.id ? 'bg-[#2A6B4F] text-white border-[#2A6B4F]' : 'bg-white text-[#2A6B4F] border-[#C9DEC9]'}`}>
+                    {ey.name} eyes
+                  </button>
+                ))}
+              </div>
+              <div className="flex gap-1.5 flex-wrap mt-2">
+                {KORA_CHEEK_STYLES.map((ck) => (
+                  <button key={ck.id} type="button" onClick={() => setCheekStyleId(ck.id)} className={`px-2.5 py-1 rounded-full text-[10px] font-bold border ${cheekStyleId === ck.id ? 'bg-[#9B5C6E] text-white border-[#9B5C6E]' : 'bg-white text-[#7A543B] border-[#E3D4C5]'}`}>
+                    {ck.name} cheeks
                   </button>
                 ))}
               </div>

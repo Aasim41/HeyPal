@@ -9,4 +9,8 @@
     <string name="shortcut_water">Add Water</string>
     <string name="shortcut_alarm">New Alarm</string>
     <string name="notification_listener_label">HeyPal UPI &amp; Bank Alerts</string>
+    <string name="widget_daily_label">HeyPal Daily</string>
+    <string name="widget_habits_label">HeyPal Habits</string>
+    <string name="widget_health_label">HeyPal Health</string>
+    <string name="widget_companion_label">HeyPal Buddy</string>
 </resources>

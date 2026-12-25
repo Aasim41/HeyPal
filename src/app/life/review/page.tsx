@@ -1,16 +1,35 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { ArrowLeft, Download, CheckSquare, Timer, Dumbbell, Smile, Wallet, Droplets } from 'lucide-react';
+import { ArrowLeft, Download, CheckSquare, Timer, Dumbbell, Smile, Wallet, Droplets, Flame, Footprints, Moon, Smartphone } from 'lucide-react';
 import { BottomNav } from '@/components/BottomNav';
 import { CircularProgress } from '@/components/CircularProgress';
 import { useKoraGsapEntrance } from '@/components/KoraGsapMotion';
 import { db, toLocalDateStr } from '@/lib/db';
-import { currencySymbol, ensureKoraProfile, formatLitres } from '@/lib/koraStore';
+import { currencySymbol, ensureKoraProfile, estimateCaloriesFromSteps, formatLitres } from '@/lib/koraStore';
 import { downloadMonthlyPdfReport } from '@/lib/koraPdfReport';
 import { subscribeDataUpdated } from '@/lib/dataEvents';
 import { appNavigate } from '@/lib/utils';
 import toast from 'react-hot-toast';
+
+interface CompareMetric {
+  id: string;
+  label: string;
+  icon: typeof Footprints;
+  color: string;
+  thisWeek: number;
+  lastWeek: number;
+  format: (v: number) => string;
+  lowerIsBetter?: boolean;
+  unitHint: string;
+}
+
+function formatScreenTime(min: number): string {
+  if (min <= 0) return '0m';
+  const hrs = Math.floor(min / 60);
+  const rem = Math.round(min % 60);
+  return hrs > 0 ? `${hrs}h ${rem}m` : `${rem}m`;
+}
 
 export default function WeeklyReviewPage() {
   const [stats, setStats] = useState({
@@ -26,6 +45,8 @@ export default function WeeklyReviewPage() {
     sleepAvg: 0,
     currency: '₹',
   });
+  const [compare, setCompare] = useState<CompareMetric[]>([]);
+  const [selectedMetricId, setSelectedMetricId] = useState<string>('steps');
   const [exporting, setExporting] = useState(false);
   const [yearInfo, setYearInfo] = useState<{ year: number; pct: number; daysLeft: number } | null>(null);
   const scopeRef = useKoraGsapEntrance([]);
@@ -43,9 +64,16 @@ export default function WeeklyReviewPage() {
       daysLeft: Math.max(0, totalDays - elapsed),
     });
 
-    const cutoff = new Date();
-    cutoff.setDate(cutoff.getDate() - 6); // last 7 calendar days including today
+    const todayISO = toLocalDateStr(now);
+    const cutoff = new Date(now);
+    cutoff.setDate(cutoff.getDate() - 6); // last 7 calendar days: -6..0
     const cutoffISO = toLocalDateStr(cutoff);
+    const prevEnd = new Date(now);
+    prevEnd.setDate(prevEnd.getDate() - 7); // previous 7 days: -13..-7
+    const prevEndISO = toLocalDateStr(prevEnd);
+    const prevStart = new Date(now);
+    prevStart.setDate(prevStart.getDate() - 13);
+    const prevStartISO = toLocalDateStr(prevStart);
 
     Promise.all([
       ensureKoraProfile(),
@@ -56,35 +84,149 @@ export default function WeeklyReviewPage() {
       db.transactions.toArray().catch(() => []),
       db.healthLogs.toArray().catch(() => []),
     ]).then(([p, tasks, focus, workouts, moods, txs, health]) => {
+      const inThisWeek = (iso: string) => iso >= cutoffISO && iso <= todayISO;
+      const inLastWeek = (iso: string) => iso >= prevStartISO && iso <= prevEndISO;
+      const cur = currencySymbol(p.currency);
+      const latestWeightLog = health
+        .filter((h) => h.weightKg && h.weightKg > 0)
+        .sort((a, b) => b.date.localeCompare(a.date))[0];
+      const weightKg = latestWeightLog?.weightKg || p.weightGoalKg || 68;
+
+      const sumTxPaise = (list: typeof txs) =>
+        list
+          .filter((t) => t.status !== 'cancelled' && t.type !== 'credit')
+          .reduce((s, t) => {
+            const paise =
+              t.amount_paise && Number.isFinite(t.amount_paise)
+                ? Math.abs(Math.round(t.amount_paise))
+                : Math.round(Math.abs(Number(t.amount || 0)) * 100);
+            return s + paise;
+          }, 0);
+
       const recentFocus = focus
-        .filter((f) => f.mode === 'focus' && toLocalDateStr(new Date(f.completedAt)) >= cutoffISO)
+        .filter((f) => f.mode === 'focus' && inThisWeek(toLocalDateStr(new Date(f.completedAt))))
         .reduce((s, f) => s + f.durationMin, 0);
-      const recentWorkouts = workouts.filter((w) => w.date >= cutoffISO).length;
-      const recentMoods = moods.filter((m) => m.date >= cutoffISO);
+      const prevFocus = focus
+        .filter((f) => f.mode === 'focus' && inLastWeek(toLocalDateStr(new Date(f.completedAt))))
+        .reduce((s, f) => s + f.durationMin, 0);
+
+      const recentWorkoutsArr = workouts.filter((w) => inThisWeek(w.date));
+      const prevWorkoutsArr = workouts.filter((w) => inLastWeek(w.date));
+      const recentWorkouts = recentWorkoutsArr.length;
+
+      const recentMoods = moods.filter((m) => inThisWeek(m.date));
       const moodMean = recentMoods.length
         ? recentMoods.reduce((s, m) => s + m.score, 0) / recentMoods.length
         : 0;
-      const recentSpentPaise = txs
-        .filter((t) => t.date >= cutoffISO && t.status !== 'cancelled' && t.type !== 'credit')
-        .reduce((s, t) => {
-          const paise =
-            t.amount_paise && Number.isFinite(t.amount_paise)
-              ? Math.abs(Math.round(t.amount_paise))
-              : Math.round(Math.abs(Number(t.amount || 0)) * 100);
-          return s + paise;
-        }, 0);
-      const recentWaterLogs = health.filter((h) => h.date >= cutoffISO && h.waterMl > 0);
-      const waterAvg = recentWaterLogs.length
-        ? Math.round(recentWaterLogs.reduce((s, h) => s + h.waterMl, 0) / recentWaterLogs.length)
-        : 0;
-      const recentStepsLogs = health.filter((h) => h.date >= cutoffISO && h.steps > 0);
-      const stepsAvg = recentStepsLogs.length
-        ? Math.round(recentStepsLogs.reduce((s, h) => s + h.steps, 0) / recentStepsLogs.length)
-        : 0;
-      const recentSleepLogs = health.filter((h) => h.date >= cutoffISO && h.sleepHours > 0);
-      const sleepAvg = recentSleepLogs.length
-        ? Number((recentSleepLogs.reduce((s, h) => s + h.sleepHours, 0) / recentSleepLogs.length).toFixed(1))
-        : 0;
+
+      const recentSpentPaise = sumTxPaise(txs.filter((t) => inThisWeek(t.date)));
+      const prevSpentPaise = sumTxPaise(txs.filter((t) => inLastWeek(t.date)));
+      const spentThis = Math.round(recentSpentPaise / 100);
+      const spentLast = Math.round(prevSpentPaise / 100);
+
+      const thisHealth = health.filter((h) => inThisWeek(h.date));
+      const lastHealth = health.filter((h) => inLastWeek(h.date));
+
+      const avgPositive = (arr: number[]) =>
+        arr.length ? arr.reduce((s, n) => s + n, 0) / arr.length : 0;
+
+      const waterAvg = Math.round(avgPositive(thisHealth.filter((h) => h.waterMl > 0).map((h) => h.waterMl)));
+      const prevWaterAvg = Math.round(avgPositive(lastHealth.filter((h) => h.waterMl > 0).map((h) => h.waterMl)));
+
+      const stepsAvg = Math.round(avgPositive(thisHealth.filter((h) => h.steps > 0).map((h) => h.steps)));
+      const prevStepsAvg = Math.round(avgPositive(lastHealth.filter((h) => h.steps > 0).map((h) => h.steps)));
+
+      const sleepAvg = Number(avgPositive(thisHealth.filter((h) => h.sleepHours > 0).map((h) => h.sleepHours)).toFixed(1));
+      const prevSleepAvg = Number(avgPositive(lastHealth.filter((h) => h.sleepHours > 0).map((h) => h.sleepHours)).toFixed(1));
+
+      const screenAvg = Math.round(
+        avgPositive(thisHealth.filter((h) => (h.screenTimeMin || 0) > 0).map((h) => h.screenTimeMin || 0))
+      );
+      const prevScreenAvg = Math.round(
+        avgPositive(lastHealth.filter((h) => (h.screenTimeMin || 0) > 0).map((h) => h.screenTimeMin || 0))
+      );
+
+      const calThis =
+        thisHealth.reduce((s, h) => s + estimateCaloriesFromSteps(h.steps || 0, weightKg), 0) +
+        recentWorkoutsArr.reduce((s, w) => s + (w.caloriesEst || 0), 0);
+      const calLast =
+        lastHealth.reduce((s, h) => s + estimateCaloriesFromSteps(h.steps || 0, weightKg), 0) +
+        prevWorkoutsArr.reduce((s, w) => s + (w.caloriesEst || 0), 0);
+
+      setCompare([
+        {
+          id: 'steps',
+          label: 'Steps',
+          icon: Footprints,
+          color: '#1D7A5F',
+          thisWeek: stepsAvg,
+          lastWeek: prevStepsAvg,
+          format: (v) => (v > 0 ? Math.round(v).toLocaleString() : '0'),
+          unitHint: 'avg / day',
+        },
+        {
+          id: 'calories',
+          label: 'Auto Calories',
+          icon: Flame,
+          color: '#C0622D',
+          thisWeek: calThis,
+          lastWeek: calLast,
+          format: (v) => `${Math.round(v).toLocaleString()} kcal`,
+          unitHint: 'steps + workouts',
+        },
+        {
+          id: 'sleep',
+          label: 'Sleep',
+          icon: Moon,
+          color: '#6B518A',
+          thisWeek: sleepAvg,
+          lastWeek: prevSleepAvg,
+          format: (v) => `${v.toFixed(1)} h`,
+          unitHint: 'avg / night',
+        },
+        {
+          id: 'screen',
+          label: 'Screen Time',
+          icon: Smartphone,
+          color: '#3B628A',
+          thisWeek: screenAvg,
+          lastWeek: prevScreenAvg,
+          format: (v) => formatScreenTime(v),
+          lowerIsBetter: true,
+          unitHint: 'avg / day',
+        },
+        {
+          id: 'water',
+          label: 'Water',
+          icon: Droplets,
+          color: '#1E7585',
+          thisWeek: waterAvg,
+          lastWeek: prevWaterAvg,
+          format: (v) => formatLitres(v),
+          unitHint: 'avg / day',
+        },
+        {
+          id: 'focus',
+          label: 'Focus',
+          icon: Timer,
+          color: '#B56338',
+          thisWeek: recentFocus,
+          lastWeek: prevFocus,
+          format: (v) => `${Math.round(v)} min`,
+          unitHint: 'weekly total',
+        },
+        {
+          id: 'spend',
+          label: 'Spend',
+          icon: Wallet,
+          color: '#2A6B4F',
+          thisWeek: spentThis,
+          lastWeek: spentLast,
+          format: (v) => `${cur}${Math.round(v).toLocaleString()}`,
+          lowerIsBetter: true,
+          unitHint: 'weekly total',
+        },
+      ]);
 
       setStats({
         tasksDone: tasks.filter((t) => t.completed).length,
@@ -93,11 +235,11 @@ export default function WeeklyReviewPage() {
         workouts: recentWorkouts,
         moodAvg: moodMean > 0 ? `${moodMean.toFixed(1)}/5` : '—',
         moodPct: Math.round((moodMean / 5) * 100),
-        spent: Math.round(recentSpentPaise / 100),
+        spent: spentThis,
         waterAvg,
         stepsAvg,
         sleepAvg,
-        currency: currencySymbol(p.currency),
+        currency: cur,
       });
     });
   }, []);
@@ -179,6 +321,138 @@ export default function WeeklyReviewPage() {
             <p className="text-[11px] text-[#79624E]">Avg sleep / night</p>
           </div>
         </div>
+
+        {/* Interactive Weekly Comparison Card */}
+        {compare.length > 0 && (() => {
+          const active = compare.find((m) => m.id === selectedMetricId) || compare[0];
+          const activeDiff = active.thisWeek - active.lastWeek;
+          const activeGood = active.lowerIsBetter ? activeDiff <= 0 : activeDiff >= 0;
+          return (
+            <div className="bg-white border border-[#E3D9CA] rounded-3xl p-4 space-y-3.5" data-gsap="card">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <h2 className="text-sm font-bold text-[#35261A]">This Week vs. Last Week</h2>
+                  <p className="text-[11px] text-[#79624E]">Tap any row to compare details</p>
+                </div>
+                <div className="flex items-center gap-2.5 text-[10px] font-semibold text-[#79624E] shrink-0 pt-0.5">
+                  <span className="flex items-center gap-1">
+                    <span className="w-2.5 h-2.5 rounded-sm bg-[#D8C7B6] inline-block" /> Last wk
+                  </span>
+                  <span className="flex items-center gap-1">
+                    <span className="w-2.5 h-2.5 rounded-sm bg-[#2A6B4F] inline-block" /> This wk
+                  </span>
+                </div>
+              </div>
+
+              {/* Selected metric summary strip */}
+              <div className="rounded-2xl bg-[#FAF4E8] border border-[#E8D7B8] px-3.5 py-2.5 flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="text-[10px] font-bold uppercase tracking-wide text-[#79624E]">
+                    {active.label} · {active.unitHint}
+                  </p>
+                  <p className="text-xs font-bold text-[#35261A] mt-0.5 truncate">
+                    {active.format(active.thisWeek)} <span className="font-normal text-[#79624E]">vs</span>{' '}
+                    {active.format(active.lastWeek)}
+                  </p>
+                </div>
+                <span
+                  className={`px-2.5 py-1 rounded-full text-[10px] font-bold shrink-0 ${
+                    activeDiff === 0
+                      ? 'bg-[#EFE6DC] text-[#6F584A]'
+                      : activeGood
+                        ? 'bg-[#E3F1EA] text-[#1D7A5F]'
+                        : 'bg-[#FBEAE7] text-[#9E3E2F]'
+                  }`}
+                >
+                  {activeDiff === 0
+                    ? 'Same'
+                    : `${activeDiff > 0 ? '+' : '-'}${active.format(Math.abs(activeDiff))}`}
+                </span>
+              </div>
+
+              <div className="space-y-2.5">
+                {compare.map((m) => {
+                  const Icon = m.icon;
+                  const maxVal = Math.max(m.thisWeek, m.lastWeek, 1);
+                  const thisPct = m.thisWeek > 0 ? Math.max(4, Math.round((m.thisWeek / maxVal) * 100)) : 0;
+                  const lastPct = m.lastWeek > 0 ? Math.max(4, Math.round((m.lastWeek / maxVal) * 100)) : 0;
+                  const selected = m.id === active.id;
+
+                  let deltaLabel = '=';
+                  let deltaGood = true;
+                  if (m.lastWeek === 0 && m.thisWeek > 0) {
+                    deltaLabel = 'New';
+                    deltaGood = !m.lowerIsBetter;
+                  } else if (m.lastWeek === 0 && m.thisWeek === 0) {
+                    deltaLabel = '=';
+                    deltaGood = true;
+                  } else {
+                    const pct = Math.round(((m.thisWeek - m.lastWeek) / m.lastWeek) * 100);
+                    if (pct === 0) {
+                      deltaLabel = '=';
+                      deltaGood = true;
+                    } else {
+                      deltaLabel = `${pct > 0 ? '+' : ''}${pct}%`;
+                      deltaGood = m.lowerIsBetter ? pct < 0 : pct > 0;
+                    }
+                  }
+
+                  return (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => setSelectedMetricId(m.id)}
+                      className={`w-full text-left rounded-2xl p-2.5 border transition-colors ${
+                        selected ? 'bg-[#FCF8F1] border-[#CBB591]' : 'bg-white border-[#EFE6D8]'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2 mb-1.5">
+                        <span className="flex items-center gap-2 min-w-0">
+                          <span
+                            className="w-6 h-6 rounded-lg flex items-center justify-center shrink-0"
+                            style={{ backgroundColor: '#F4EDE2' }}
+                          >
+                            <Icon className="w-3.5 h-3.5" style={{ color: m.color }} />
+                          </span>
+                          <span className="text-xs font-bold text-[#35261A] truncate">{m.label}</span>
+                        </span>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <span className="text-[11px] font-bold text-[#35261A]">{m.format(m.thisWeek)}</span>
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                              deltaLabel === '='
+                                ? 'bg-[#EFE6DC] text-[#6F584A]'
+                                : deltaGood
+                                  ? 'bg-[#E3F1EA] text-[#1D7A5F]'
+                                  : 'bg-[#FBEAE7] text-[#9E3E2F]'
+                            }`}
+                          >
+                            {deltaLabel}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="space-y-1 pl-8">
+                        <div className="h-2 rounded-full bg-[#F2ECE3] overflow-hidden">
+                          <div
+                            className="h-full rounded-full transition-all duration-500"
+                            style={{ width: `${thisPct}%`, backgroundColor: m.color }}
+                          />
+                        </div>
+                        <div className="h-1.5 rounded-full bg-[#F5F1EB] overflow-hidden">
+                          <div
+                            className="h-full rounded-full bg-[#D8C7B6] transition-all duration-500"
+                            style={{ width: `${lastPct}%` }}
+                          />
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          );
+        })()}
 
         <div className="bg-white border border-[#E3D9CA] rounded-3xl p-4 space-y-3" data-gsap="card">
           <h2 className="text-sm font-bold text-[#35261A]">Monthly PDF Statement</h2>

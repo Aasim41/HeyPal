@@ -54,9 +54,17 @@ interface HeyPalNotifPluginInterface {
   scheduleSilent(opts: { notifications: SilentNotifPayload[] }): Promise<{ scheduled: number }>;
   cancelSilent(opts: { ids: number[] }): Promise<void>;
   drainPendingActions(): Promise<{ actions: Array<{ actionId: string; extra?: Record<string, any>; ts?: number }> }>;
+  refreshWidgets(): Promise<void>;
 }
 
 const HeyPalNotif = registerPlugin<HeyPalNotifPluginInterface>('HeyPalNotif');
+
+export async function refreshNativeWidgets(): Promise<void> {
+  if (!Capacitor.isNativePlatform()) return;
+  try {
+    await HeyPalNotif.refreshWidgets();
+  } catch {}
+}
 
 const ACTION_MAP: Record<string, NotifActionItem[]> = {
   ACTION_WATER: [

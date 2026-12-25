@@ -249,7 +249,7 @@ export default function AccountPage() {
       <main className="px-4 pt-4 space-y-3">
         {/* Compact Profile Summary + Level Progress */}
         <section className="bg-white border border-[#E3D4C5] rounded-3xl p-4 flex items-center gap-3.5" data-gsap="card">
-          <KoraAvatar paletteId={form.palette} auraId={form.aura} accessoryId={form.accessory} size={56} interactive={false} />
+          <KoraAvatar paletteId={form.palette} auraId={form.aura} accessoryId={form.accessory} eyeStyle={form.eyeStyle} cheekStyle={form.cheekStyle} size={56} interactive={false} />
           <div className="min-w-0 flex-1 space-y-1">
             <p className="font-display font-bold text-lg text-[#3F2C21] truncate leading-tight">{form.userName}</p>
             <p className="text-[11px] text-[#8A6D57]">

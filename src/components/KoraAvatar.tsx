@@ -8,8 +8,10 @@ import { getPaletteById } from '@/lib/koraStore';
 interface KoraAvatarProps {
   mood?: KoraMoodState;
   paletteId?: string;
-  auraId?: string; // frame style: square | double | dashed | minimal
+  auraId?: string;
   accessoryId?: string;
+  eyeStyle?: string;
+  cheekStyle?: string;
   size?: number;
   interactive?: boolean;
   onTap?: () => void;
@@ -27,6 +29,8 @@ export function KoraAvatar({
   paletteId = 'espresso',
   auraId = 'square',
   accessoryId = 'none',
+  eyeStyle = 'pill',
+  cheekStyle = 'none',
   size = 88,
   interactive = true,
   onTap,
@@ -336,15 +340,59 @@ export function KoraAvatar({
         )}
 
         {/* Eyes */}
-        {eyesClosed ? (
+        {eyesClosed || eyeStyle === 'calm' ? (
           <g stroke={palette.feature} strokeWidth="3.8" strokeLinecap="round">
             <line x1="30" y1="42" x2="40" y2="42" />
             <line x1="56" y1="42" x2="66" y2="42" />
+          </g>
+        ) : eyeStyle === 'dots' ? (
+          <g fill={palette.feature}>
+            <circle cx="34.5" cy="42" r="4.5" />
+            <circle cx="61.5" cy="42" r="4.5" />
+          </g>
+        ) : eyeStyle === 'arcs' ? (
+          <g stroke={palette.feature} strokeWidth="3.8" strokeLinecap="round" fill="none">
+            <path d="M29 44 Q34.5 36 40 44" />
+            <path d="M56 44 Q61.5 36 67 44" />
+          </g>
+        ) : eyeStyle === 'wink' ? (
+          <g>
+            <rect x="31" y="37" width="7" height="10" rx="3.5" fill={palette.feature} />
+            <path d="M56 43 Q61.5 37 67 43" stroke={palette.feature} strokeWidth="3.8" strokeLinecap="round" fill="none" />
+          </g>
+        ) : eyeStyle === 'spark' ? (
+          <g fill={palette.feature}>
+            <path d="M34.5 36 L36.4 40.1 L40.5 42 L36.4 43.9 L34.5 48 L32.6 43.9 L28.5 42 L32.6 40.1 Z" />
+            <path d="M61.5 36 L63.4 40.1 L67.5 42 L63.4 43.9 L61.5 48 L59.6 43.9 L55.5 42 L59.6 40.1 Z" />
           </g>
         ) : (
           <g fill={palette.feature}>
             <rect x="31" y="37" width="7" height="10" rx="3.5" />
             <rect x="58" y="37" width="7" height="10" rx="3.5" />
+          </g>
+        )}
+
+        {/* Cheeks */}
+        {cheekStyle === 'blush' && (
+          <g fill="#E08A9B" opacity="0.65">
+            <ellipse cx="26" cy="54" rx="5.5" ry="3.2" />
+            <ellipse cx="70" cy="54" rx="5.5" ry="3.2" />
+          </g>
+        )}
+        {cheekStyle === 'freckles' && (
+          <g fill={palette.feature} opacity="0.55">
+            <circle cx="24" cy="52" r="1.4" />
+            <circle cx="28" cy="55" r="1.4" />
+            <circle cx="24" cy="57" r="1.2" />
+            <circle cx="72" cy="52" r="1.4" />
+            <circle cx="68" cy="55" r="1.4" />
+            <circle cx="72" cy="57" r="1.2" />
+          </g>
+        )}
+        {cheekStyle === 'dots' && (
+          <g fill="#E89B4C" opacity="0.85">
+            <circle cx="26" cy="54" r="3.2" />
+            <circle cx="70" cy="54" r="3.2" />
           </g>
         )}
 

@@ -401,6 +401,8 @@ export interface DBKoraProfile {
   palette: string;
   aura: string;
   accessory: string;
+  eyeStyle?: string;   // pill | dots | arcs | wink | spark | calm
+  cheekStyle?: string; // none | blush | freckles | dots
   persona: KoraPersona;
   aiProvider: KoraAiProvider;
   groqApiKey: string;

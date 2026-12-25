@@ -34,6 +34,8 @@ import {
   ensureKoraProfile,
   KORA_ACCESSORIES,
   KORA_BADGES,
+  KORA_CHEEK_STYLES,
+  KORA_EYE_STYLES,
   KORA_FRAMES,
   KORA_PALETTES,
   updateKoraProfile,
@@ -249,7 +251,11 @@ export default function PlayPage() {
     }
   };
 
-  const equipItem = async (field: 'palette' | 'aura' | 'accessory', id: string, unlockLevel: number) => {
+  const equipItem = async (
+    field: 'palette' | 'aura' | 'accessory' | 'eyeStyle' | 'cheekStyle',
+    id: string,
+    unlockLevel: number
+  ) => {
     if (lvl.level < unlockLevel) {
       toast(`Unlocks at Level ${unlockLevel}`);
       return;
@@ -304,7 +310,16 @@ export default function PlayPage() {
 
             <div data-gsap="card" className="bg-white border border-[#E2D8CE] rounded-3xl p-4 space-y-3">
               <div className="flex items-center gap-3">
-                <KoraAvatar mood={mood} paletteId={profile?.palette} auraId={profile?.aura} accessoryId={profile?.accessory} size={52} interactive={false} />
+                <KoraAvatar
+                  mood={mood}
+                  paletteId={profile?.palette}
+                  auraId={profile?.aura}
+                  accessoryId={profile?.accessory}
+                  eyeStyle={profile?.eyeStyle}
+                  cheekStyle={profile?.cheekStyle}
+                  size={52}
+                  interactive={false}
+                />
                 <div>
                   <h2 className="text-sm font-bold text-[#2B1D16]">Companion Style</h2>
                   <p className="text-xs text-[#795548]">Switch solid coffee colors, frame, and accessory</p>
@@ -457,7 +472,15 @@ export default function PlayPage() {
         {view === 'wardrobe' && (
           <div className="space-y-4" data-gsap="card">
             <div className="bg-white border border-[#E2D8CE] rounded-3xl p-5 flex flex-col items-center gap-3.5">
-              <KoraAvatar mood={mood} paletteId={profile?.palette} auraId={profile?.aura} accessoryId={profile?.accessory} size={136} />
+              <KoraAvatar
+                mood={mood}
+                paletteId={profile?.palette}
+                auraId={profile?.aura}
+                accessoryId={profile?.accessory}
+                eyeStyle={profile?.eyeStyle}
+                cheekStyle={profile?.cheekStyle}
+                size={136}
+              />
               <div className="flex gap-1.5 flex-wrap justify-center">
                 {(['happy', 'excited', 'calm', 'focused', 'sleepy'] as KoraMoodState[]).map((m) => (
                   <button
@@ -519,6 +542,68 @@ export default function PlayPage() {
                     <button key={ac.id} type="button" onClick={() => equipItem('accessory', ac.id, ac.unlockLevel)} className={`p-2.5 rounded-xl border text-xs font-bold ${profile?.accessory === ac.id ? 'bg-[#EFE6DC] border-[#3E2723] text-[#2B1D16]' : 'bg-white border-[#E2D8CE] text-[#5C4337]'}`}>
                       {ac.name}
                       {locked && <span className="block text-[9px] font-medium text-[#8C7365]">Lv.{ac.unlockLevel}</span>}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <h3 className="text-xs font-bold text-[#795548] uppercase tracking-wider">Eye Style</h3>
+              <div className="grid grid-cols-3 gap-2">
+                {KORA_EYE_STYLES.map((ey) => {
+                  const locked = lvl.level < ey.unlockLevel;
+                  const active = (profile?.eyeStyle || 'pill') === ey.id;
+                  return (
+                    <button
+                      key={ey.id}
+                      type="button"
+                      onClick={() => equipItem('eyeStyle', ey.id, ey.unlockLevel)}
+                      className={`p-2.5 rounded-xl border text-xs font-bold ${
+                        active
+                          ? 'bg-[#2A6B4F] border-[#2A6B4F] text-white'
+                          : 'bg-white border-[#E2D8CE] text-[#5C4337]'
+                      }`}
+                    >
+                      <span className="flex items-center justify-center gap-1">
+                        {locked && <Lock className="w-2.5 h-2.5" />} {ey.name}
+                      </span>
+                      {locked && (
+                        <span className={`block text-[9px] font-medium ${active ? 'text-white/80' : 'text-[#8C7365]'}`}>
+                          Lv.{ey.unlockLevel}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <h3 className="text-xs font-bold text-[#795548] uppercase tracking-wider">Cheeks</h3>
+              <div className="grid grid-cols-4 gap-2">
+                {KORA_CHEEK_STYLES.map((ck) => {
+                  const locked = lvl.level < ck.unlockLevel;
+                  const active = (profile?.cheekStyle || 'none') === ck.id;
+                  return (
+                    <button
+                      key={ck.id}
+                      type="button"
+                      onClick={() => equipItem('cheekStyle', ck.id, ck.unlockLevel)}
+                      className={`p-2.5 rounded-xl border text-[11px] font-bold ${
+                        active
+                          ? 'bg-[#6F4E37] border-[#6F4E37] text-white'
+                          : 'bg-white border-[#E2D8CE] text-[#5C4337]'
+                      }`}
+                    >
+                      <span className="flex items-center justify-center gap-0.5">
+                        {locked && <Lock className="w-2.5 h-2.5" />} {ck.name}
+                      </span>
+                      {locked && (
+                        <span className={`block text-[9px] font-medium ${active ? 'text-white/80' : 'text-[#8C7365]'}`}>
+                          Lv.{ck.unlockLevel}
+                        </span>
+                      )}
                     </button>
                   );
                 })}
