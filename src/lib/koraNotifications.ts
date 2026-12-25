@@ -18,6 +18,7 @@ import { syncKoraWidgetSnapshot } from './koraWidgetBridge';
 import { emitDataUpdated } from './dataEvents';
 import { detectRecurringExpenses } from './recurringDetector';
 import { suggestHabitReminderTime } from './adaptiveEngine';
+import { decryptText } from './koraCrypto';
 
 export const ALARM_CHANNEL_ID = 'heypal_alarms_v2';
 export const AUTO_LOG_CHANNEL_ID = 'heypal_auto_logs_v2';
@@ -28,6 +29,7 @@ const RECURRING_BASE_ID = 8200; // 8200..8229 auto-detected recurring spend warn
 const HABIT_BASE_ID = 8300;     // 8300..8349 legacy cleanup + single consolidated night habit alert
 const PLANNER_BASE_ID = 8400;   // 8400..8449 Day Planner event notifications
 const TASK_BASE_ID = 8500;      // 8500..8549 task alerts on or before dueTime
+const MEMORY_BASE_ID = 8600;    // 8600..8649 memory eve-prep & event follow-up notifications
 
 interface NotifActionItem {
   id: string;
@@ -882,6 +884,80 @@ export async function scheduleDayPlannerNotifications(): Promise<number> {
   return payload.length;
 }
 
+/**
+ * Schedules two thoughtful notifications for every upcoming dated memory:
+ *  1) Evening before: suggests a calm 25m Focus prep session (/life/focus/)
+ *  2) Event day afternoon/evening: asks "How did <event> go?" (/chat/)
+ */
+export async function scheduleMemoryFollowUpNotifications(): Promise<number> {
+  if (!Capacitor.isNativePlatform()) return 0;
+  await ensureKoraNotificationChannel();
+  const state = await getKoraNotificationPermissionState();
+  if (state !== 'granted') return 0;
+
+  await HeyPalNotif.cancelSilent({ ids: Array.from({ length: 50 }, (_, i) => MEMORY_BASE_ID + i) }).catch(() => {});
+
+  const [profile, rawMemories] = await Promise.all([
+    db.koraProfile.get('kora').catch(() => undefined),
+    db.memories.toArray().catch(() => []),
+  ]);
+  if (!profile || profile.memoryEnabled === false || profile.proactiveFrequency === 'off') return 0;
+
+  const sleepHr = parseInt((profile.sleepTime || '23:00').split(':')[0], 10);
+  const wakeHr = parseInt((profile.wakeTime || '07:00').split(':')[0], 10);
+  const prepHour = Number.isNaN(sleepHr) ? 19 : Math.max(18, Math.min(21, sleepHr - 3));
+  const askHour = Number.isNaN(wakeHr) ? 17 : Math.max(16, Math.min(20, wakeHr + 10));
+  const nowMs = Date.now();
+  const today = todayISO();
+
+  const payload: SilentNotifPayload[] = [];
+  let slot = 0;
+
+  for (const m of rawMemories) {
+    if (!m.followUpDate || m.followUpDate < today || m.followUpAsked || slot >= 48) continue;
+    const text = m.encrypted ? await decryptText(m.content) : m.content;
+    const match = text.match(
+      /\b(exam|test|quiz|interview|presentation|meeting|appointment|viva|deadline|trip|flight|match|race|demo|review|birthday)\b/i
+    );
+    const topic = match ? match[1].toLowerCase() : 'event';
+    const [yy, mm, dd] = m.followUpDate.split('-').map(Number);
+    if (!yy || !mm || !dd) continue;
+
+    // 1. Evening-before focus prep notification
+    const eve = new Date(yy, mm - 1, dd - 1, prepHour, 0, 0, 0);
+    if (eve.getTime() > nowMs + 60_000) {
+      payload.push({
+        id: MEMORY_BASE_ID + slot++,
+        title: `Prep for tomorrow's ${topic}`,
+        body: `Want a calm 25m focus session tonight to feel ready?`,
+        channelId: AUTO_LOG_CHANNEL_ID,
+        deepLink: 'https://localhost/life/focus/',
+        repeats: false,
+        atMs: eve.getTime(),
+      });
+    }
+
+    // 2. Event-day follow-up notification
+    const dayOf = new Date(yy, mm - 1, dd, askHour, 0, 0, 0);
+    if (dayOf.getTime() > nowMs + 60_000 && slot < 50) {
+      payload.push({
+        id: MEMORY_BASE_ID + slot++,
+        title: `How did your ${topic} go?`,
+        body: `Tap to tell ${profile.companionName?.trim() || 'HeyPal'} how it went today.`,
+        channelId: AUTO_LOG_CHANNEL_ID,
+        deepLink: 'https://localhost/chat/',
+        repeats: false,
+        atMs: dayOf.getTime(),
+      });
+    }
+  }
+
+  if (payload.length > 0) {
+    await HeyPalNotif.scheduleSilent({ notifications: payload }).catch(() => {});
+  }
+  return payload.length;
+}
+
 export async function rescheduleAllKoraNotifications(profile: DBKoraProfile): Promise<void> {
   if (!Capacitor.isNativePlatform()) return;
   await ensureKoraNotificationChannel();
@@ -899,6 +975,7 @@ export async function rescheduleAllKoraNotifications(profile: DBKoraProfile): Pr
   await scheduleHabitNotifications();
   await scheduleTaskNotifications();
   await scheduleDayPlannerNotifications();
+  await scheduleMemoryFollowUpNotifications();
   for (const r of reminders) {
     if (r.enabled !== false) await scheduleAlarmWithResult(r);
   }

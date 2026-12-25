@@ -47,13 +47,20 @@ import {
   generateCompanionReply,
   getProactiveFollowUp,
   loadDecryptedMemories,
+  parseEventDateFromText,
   PROACTIVE_OPTIONS,
   saveMemorySecure,
+  scheduleMemoryPrepInPlanner,
   TONE_OPTIONS,
   type CompanionActionLink,
   type CompanionTone,
   type ProactiveFrequency,
 } from '@/lib/koraCompanionEngine';
+import {
+  scheduleDayPlannerNotifications,
+  scheduleMemoryFollowUpNotifications,
+} from '@/lib/koraNotifications';
+import { emitDataUpdated } from '@/lib/dataEvents';
 import { appNavigate } from '@/lib/utils';
 import toast from 'react-hot-toast';
 
@@ -122,7 +129,7 @@ export default function CompanionChatPage() {
     setMemories(decMems);
 
     // Seed welcome or proactive follow-up respectfully (no guilt-tripping)
-    let nextMsgs = decMsgs;
+    let nextMsgs: Array<DBChatMessage & { actionLinks?: CompanionActionLink[] }> = decMsgs;
     if (nextMsgs.length === 0) {
       const cName = p.companionName || 'HeyPal';
       const welcomeText = `Hi ${p.userName?.split(' ')[0] || 'there'}. I'm ${cName}, an AI companion that runs privately on this device. Tell me about a goal, an upcoming event, or ask how your day is going — take all the time you need.`;
@@ -154,7 +161,10 @@ export default function CompanionChatPage() {
             created_at: nowISO(),
           };
           await db.chatMessages.put(msg);
-          nextMsgs = [...nextMsgs, { ...msg, content: proactive.text }];
+          nextMsgs = [
+            ...nextMsgs,
+            { ...msg, content: proactive.text, actionLinks: proactive.actionLinks },
+          ];
           const today = todayISO();
           await updateKoraProfile({
             lastProactiveAt: nowISO(),
@@ -216,10 +226,29 @@ export default function CompanionChatPage() {
         created_at: nowISO(),
       };
       await db.chatMessages.put(botMsg);
-      setMessages((prev) => [...prev, { ...botMsg, content: result.reply, actionLinks: result.actionLinks }]);
+      const replyLinks =
+        result.savedMemory?.followUpDate && !result.actionLinks?.length
+          ? [
+              { label: 'Plan Focus Prep', href: '/life/planner/', accent: '#3B628A' },
+              { label: 'Start Focus', href: '/life/focus/', accent: '#B56338' },
+            ]
+          : result.actionLinks;
+      setMessages((prev) => [...prev, { ...botMsg, content: result.reply, actionLinks: replyLinks }]);
       setMood(result.mood);
       if (result.savedMemory) {
         setMemories((prev) => [result.savedMemory!, ...prev]);
+        if (result.savedMemory.followUpDate) {
+          scheduleMemoryPrepInPlanner(result.savedMemory, profile)
+            .then((plan) => {
+              scheduleDayPlannerNotifications().catch(() => {});
+              scheduleMemoryFollowUpNotifications().catch(() => {});
+              if (plan.created) {
+                emitDataUpdated('tasks');
+                toast.success(`Added "${plan.title}" to Planner (${plan.dateISO})`);
+              }
+            })
+            .catch(() => {});
+        }
       }
     } finally {
       setSending(false);
@@ -244,19 +273,34 @@ export default function CompanionChatPage() {
     });
     setProfile(updated);
     setSheet(null);
+    scheduleMemoryFollowUpNotifications().catch(() => {});
     toast.success(`${cleanName} updated`);
   };
 
   const handleAddMemory = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newMemText.trim()) return;
+    const rawContent = newMemText.trim();
+    const detectedDate = parseEventDateFromText(rawContent);
     const saved = await saveMemorySecure(
-      { category: newMemCat, content: newMemText.trim() },
+      {
+        category: newMemCat,
+        content: rawContent,
+        followUpDate: detectedDate,
+      },
       profile?.encryptionEnabled !== false
     );
     setMemories((prev) => [saved, ...prev]);
     setNewMemText('');
-    toast.success('Memory saved');
+    if (saved.followUpDate && profile) {
+      await scheduleMemoryPrepInPlanner(saved, profile).catch(() => {});
+      await scheduleDayPlannerNotifications().catch(() => {});
+      await scheduleMemoryFollowUpNotifications().catch(() => {});
+      emitDataUpdated('tasks');
+      toast.success(`Saved with prep & follow-up (${saved.followUpDate})`);
+    } else {
+      toast.success('Memory saved');
+    }
   };
 
   const handleClearChats = async () => {
@@ -270,6 +314,7 @@ export default function CompanionChatPage() {
   const handleClearMemories = async () => {
     await db.memories.clear();
     setMemories([]);
+    scheduleMemoryFollowUpNotifications().catch(() => {});
     toast.success('All memories deleted');
   };
 
@@ -502,12 +547,32 @@ export default function CompanionChatPage() {
                         {m.category}{m.followUpDate ? ` • follow-up ${m.followUpDate}` : ''}
                       </span>
                       <p className="text-xs text-[#342645]">{m.content}</p>
+                      {m.followUpDate && !m.followUpAsked && profile && (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const res = await scheduleMemoryPrepInPlanner(m, profile);
+                            await scheduleDayPlannerNotifications().catch(() => {});
+                            await scheduleMemoryFollowUpNotifications().catch(() => {});
+                            emitDataUpdated('tasks');
+                            toast.success(
+                              res.created
+                                ? `Planned "${res.title}" for ${res.dateISO}`
+                                : `Already in Planner for ${res.dateISO}`
+                            );
+                          }}
+                          className="mt-2 px-2.5 py-1 rounded-lg bg-[#2A6B4F] text-white text-[10px] font-bold active:scale-95"
+                        >
+                          Add Focus Prep
+                        </button>
+                      )}
                     </div>
                     <button
                       type="button"
                       onClick={async () => {
                         await db.memories.delete(m.id);
                         setMemories((prev) => prev.filter((x) => x.id !== m.id));
+                        scheduleMemoryFollowUpNotifications().catch(() => {});
                       }}
                       className="p-1 text-[#9584AB] hover:text-[#9E2F3B]"
                       aria-label="Delete memory"

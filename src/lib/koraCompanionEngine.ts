@@ -76,6 +76,92 @@ function inferExpenseCategory(text: string): string {
   return 'Miscellaneous';
 }
 
+const WEEKDAY_MAP: Record<string, number> = {
+  sun: 0, sunday: 0,
+  mon: 1, monday: 1,
+  tue: 2, tues: 2, tuesday: 2,
+  wed: 3, weds: 3, wednesday: 3,
+  thu: 4, thur: 4, thurs: 4, thursday: 4,
+  fri: 5, friday: 5,
+  sat: 6, saturday: 6,
+};
+
+const MONTH_MAP: Record<string, number> = {
+  jan: 0, january: 0,
+  feb: 1, february: 1,
+  mar: 2, march: 2,
+  apr: 3, april: 3,
+  may: 4,
+  jun: 5, june: 5,
+  jul: 6, july: 6,
+  aug: 7, august: 7,
+  sep: 8, sept: 8, september: 8,
+  oct: 9, october: 9,
+  nov: 10, november: 10,
+  dec: 11, december: 11,
+};
+
+export function extractEventTopic(text: string): string {
+  const m = text.match(
+    /\b(exam|test|quiz|interview|presentation|meeting|appointment|viva|deadline|trip|flight|match|race|demo|review|birthday)\b/i
+  );
+  return m ? m[1].toLowerCase() : 'event';
+}
+
+/**
+ * Parses explicit or natural dates like "Tuesday", "next Friday", "tomorrow",
+ * "28 Dec", "Jan 5", or "2026-12-30" into a YYYY-MM-DD date string.
+ */
+export function parseEventDateFromText(text: string): string | undefined {
+  const lower = text.toLowerCase();
+  const base = new Date();
+  base.setHours(0, 0, 0, 0);
+
+  // Explicit ISO date
+  const isoMatch = lower.match(/\b(\d{4}-\d{2}-\d{2})\b/);
+  if (isoMatch) return isoMatch[1];
+
+  // Relative phrases
+  if (/\b(day after tomorrow|overmorrow)\b/.test(lower)) return addDaysISO(2);
+  if (/\b(tomorrow|tmrw|tmr)\b/.test(lower)) return addDaysISO(1);
+  if (/\b(next week)\b/.test(lower)) return addDaysISO(7);
+
+  // Weekday names ("on Tuesday", "next Friday", "this Mon")
+  const wdMatch = lower.match(
+    /\b(next\s+)?(sunday|monday|tuesday|wednesday|thursday|friday|saturday|sun|mon|tues|tue|weds|wed|thurs|thur|thu|fri|sat)\b/
+  );
+  if (wdMatch) {
+    const targetDow = WEEKDAY_MAP[wdMatch[2]];
+    if (targetDow !== undefined) {
+      let diff = (targetDow - base.getDay() + 7) % 7;
+      if (diff === 0) diff = 7; // next occurrence of that weekday
+      if (wdMatch[1] && diff <= 2) diff += 7;
+      return addDaysISO(diff);
+    }
+  }
+
+  // "28 Dec" or "Dec 28"
+  const dmMatch = lower.match(
+    /\b(\d{1,2})(?:st|nd|rd|th)?\s+(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b/
+  );
+  const mdMatch = lower.match(
+    /\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+(\d{1,2})(?:st|nd|rd|th)?\b/
+  );
+  if (dmMatch || mdMatch) {
+    const day = parseInt(dmMatch ? dmMatch[1] : mdMatch![2], 10);
+    const monStr = (dmMatch ? dmMatch[2] : mdMatch![1]).slice(0, 3);
+    const mon = MONTH_MAP[monStr];
+    if (mon !== undefined && day >= 1 && day <= 31) {
+      const candidate = new Date(base.getFullYear(), mon, day);
+      if (candidate < base) candidate.setFullYear(base.getFullYear() + 1);
+      return toLocalDateStr(candidate);
+    }
+  }
+
+  if (/\b(today|tonight|this evening|this afternoon)\b/.test(lower)) return addDaysISO(0);
+  return undefined;
+}
+
 /**
  * Extracts structured, useful memories (goals, preferences, events with follow-up dates).
  * Never stores crisis messages into memory.
@@ -89,15 +175,14 @@ export function extractMemoryFromMessage(text: string): {
   if (trimmed.length < 8) return null;
 
   const eventMatch = trimmed.match(
-    /\b(exam|test|quiz|interview|presentation|meeting|appointment|viva|deadline|trip|flight|match|race)\b/i
+    /\b(exam|test|quiz|interview|presentation|meeting|appointment|viva|deadline|trip|flight|match|race|demo|review|birthday)\b/i
   );
   if (eventMatch) {
-    const isTomorrow = /\b(tomorrow|tmrw|next day)\b/i.test(trimmed);
-    const isToday = /\b(today|tonight|this evening|this afternoon|in an hour)\b/i.test(trimmed);
+    const parsedDate = parseEventDateFromText(trimmed) || addDaysISO(1);
     return {
       category: 'notes',
       content: trimmed,
-      followUpDate: isToday ? addDaysISO(1) : isTomorrow ? addDaysISO(2) : addDaysISO(1),
+      followUpDate: parsedDate,
     };
   }
 
@@ -155,30 +240,90 @@ function isWithinActiveHours(profile: DBKoraProfile): boolean {
 }
 
 /**
+ * Adds a 45-min Focus Prep block into the Day Planner the evening before a dated memory.
+ * Avoids duplicates if the same prep block already exists.
+ */
+export async function scheduleMemoryPrepInPlanner(
+  memory: DBMemory,
+  profile: DBKoraProfile
+): Promise<{ created: boolean; dateISO: string; startHour: number; title: string }> {
+  const targetISO = memory.followUpDate || addDaysISO(1);
+  const [yy, mm, dd] = targetISO.split('-').map(Number);
+  const evDate = new Date(yy, (mm || 1) - 1, dd || 1);
+  evDate.setDate(evDate.getDate() - 1);
+  const today = todayISO();
+  const prepDateISO = toLocalDateStr(evDate) < today ? today : toLocalDateStr(evDate);
+
+  const sleepHr = parseInt((profile.sleepTime || '23:00').split(':')[0], 10);
+  const startHour = Number.isNaN(sleepHr) ? 19 : Math.max(17, Math.min(21, sleepHr - 3));
+  const topic = extractEventTopic(memory.content);
+  const title = `Prep: ${topic.charAt(0).toUpperCase() + topic.slice(1)}`;
+
+  const existing = await db.timeBlocks
+    .where('date')
+    .equals(prepDateISO)
+    .toArray()
+    .catch(() => []);
+  const dup = existing.some((b) => b.title.toLowerCase() === title.toLowerCase());
+  if (dup) {
+    return { created: false, dateISO: prepDateISO, startHour, title };
+  }
+
+  await db.timeBlocks.put({
+    id: generateId(),
+    date: prepDateISO,
+    startHour,
+    startMinute: 0,
+    durationMin: 60,
+    title,
+    category: /exam|test|quiz|viva|presentation/i.test(topic) ? 'study' : 'work',
+    done: false,
+    created_at: nowISO(),
+  });
+  return { created: true, dateISO: prepDateISO, startHour, title };
+}
+
+/**
  * Picks a respectful, zero-guilt proactive follow-up message.
+ * Shows Focus prep the night before an event AND asks how it went on/after the event day.
  */
 export async function getProactiveFollowUp(profile: DBKoraProfile): Promise<{
   text: string;
   memoryId?: string;
+  isPrep?: boolean;
+  actionLinks?: CompanionActionLink[];
 } | null> {
   const freq = profile.proactiveFrequency || 'light';
   const cap = getProactiveCap(freq);
   if (cap <= 0 || !isWithinActiveHours(profile)) return null;
 
   const today = todayISO();
+  const tomorrow = addDaysISO(1);
   const usedToday = profile.proactiveCountDate === today ? profile.proactiveCountToday || 0 : 0;
   if (usedToday >= cap) return null;
 
   const memories = await loadDecryptedMemories();
   const dueMem = memories.find((m) => m.followUpDate && m.followUpDate <= today && !m.followUpAsked);
   if (dueMem) {
-    const topicMatch = dueMem.content.match(
-      /\b(exam|test|quiz|interview|presentation|meeting|appointment|viva|deadline|trip|flight|match|race)\b/i
-    );
-    const topic = topicMatch ? `the ${topicMatch[1].toLowerCase()}` : 'what you mentioned';
+    const topic = extractEventTopic(dueMem.content);
     return {
-      text: `Hey ${profile.userName.split(' ')[0]} — how did ${topic} go? No rush to reply.`,
+      text: `Hey ${profile.userName.split(' ')[0]} — how did the ${topic} go? No rush to reply.`,
       memoryId: dueMem.id,
+      actionLinks: [{ label: 'Log Mood', href: '/life/mind/', accent: '#6B518A' }],
+    };
+  }
+
+  // Day-before evening focus prep nudge
+  const eveMem = memories.find((m) => m.followUpDate === tomorrow);
+  if (eveMem && new Date().getHours() >= 17) {
+    const topic = extractEventTopic(eveMem.content);
+    return {
+      text: `Heads up — your ${topic} is tomorrow. Want a calm 25m focus session tonight to prepare?`,
+      isPrep: true,
+      actionLinks: [
+        { label: 'Start Focus', href: '/life/focus/', accent: '#B56338' },
+        { label: 'Open Planner', href: '/life/planner/', accent: '#3B628A' },
+      ],
     };
   }
 

@@ -33,6 +33,7 @@ import { BottomNav } from '@/components/BottomNav';
 import { KoraAvatar } from '@/components/KoraAvatar';
 import { KoraBackdrop } from '@/components/KoraBackdrop';
 import { CloseTheDayCard } from '@/components/CloseTheDayCard';
+import { BuddyFixCard } from '@/components/BuddyFixCard';
 import { CircularProgress } from '@/components/CircularProgress';
 import { DynamicSkyBanner, getDayPhase, PHASE_THEMES } from '@/components/DynamicSkyBanner';
 import { useKoraGsapEntrance } from '@/components/KoraGsapMotion';
@@ -652,6 +653,9 @@ export default function KoraHomePage() {
             </div>
           </div>
         </div>
+
+        {/* Proactive Buddy Fix Card (low sleep + tasks, streak risk, overspend, low mood) */}
+        <BuddyFixCard profile={profile} refreshToken={petBurst + waterMl + todayFocusMin} onApplied={loadAll} />
 
         {/* 60-Second "Close the Day" Wind-Down Ritual (shows gently before sleepTime) */}
         <CloseTheDayCard profile={profile} onSaved={loadAll} />
