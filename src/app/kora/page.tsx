@@ -31,6 +31,8 @@ import {
 } from 'lucide-react';
 import { BottomNav } from '@/components/BottomNav';
 import { KoraAvatar } from '@/components/KoraAvatar';
+import { KoraBackdrop } from '@/components/KoraBackdrop';
+import { CloseTheDayCard } from '@/components/CloseTheDayCard';
 import { CircularProgress } from '@/components/CircularProgress';
 import { DynamicSkyBanner, getDayPhase, PHASE_THEMES } from '@/components/DynamicSkyBanner';
 import { useKoraGsapEntrance } from '@/components/KoraGsapMotion';
@@ -432,32 +434,66 @@ export default function KoraHomePage() {
                 ))}
               </div>
 
-              {/* Row 3: Interactive Buddy + XP Progress + Actions */}
+              {/* Row 3: Interactive Buddy + Room Backdrop + XP Progress + Actions */}
               <div className="space-y-2.5 pt-0.5">
-                <div className="flex items-center gap-2.5">
-                  <KoraAvatar
-                    mood={mood}
-                    paletteId={profile.palette}
-                    auraId={profile.aura}
-                    accessoryId={profile.accessory}
-                    eyeStyle={profile.eyeStyle}
-                    cheekStyle={profile.cheekStyle}
-                    size={54}
-                    burstTrigger={petBurst}
-                    onTap={handleCompanionTap}
-                  />
-                  <div className="flex-1 min-w-0 space-y-1">
-                    <div className="flex items-center justify-between text-[10px] font-bold" style={{ color: theme.subText }}>
-                      <span className="truncate">{buddyName} (AI) • Bond {bondPct}%</span>
-                      <span className="shrink-0">{lvl.currentLevelXp}/{lvl.nextLevelXp} XP</span>
-                    </div>
-                    <div className="h-1.5 rounded-full overflow-hidden" style={{ backgroundColor: theme.ringTrack }}>
+                <KoraBackdrop
+                  backdropId={profile.backdrop || 'none'}
+                  className="p-2.5"
+                >
+                  <div className="flex items-center gap-2.5">
+                    <KoraAvatar
+                      mood={mood}
+                      paletteId={profile.palette}
+                      auraId={profile.aura}
+                      accessoryId={profile.accessory}
+                      eyeStyle={profile.eyeStyle}
+                      cheekStyle={profile.cheekStyle}
+                      size={56}
+                      burstTrigger={petBurst}
+                      onTap={handleCompanionTap}
+                    />
+                    <div
+                      className="flex-1 min-w-0 space-y-1 rounded-xl px-2.5 py-1.5"
+                      style={{
+                        backgroundColor:
+                          profile.backdrop && profile.backdrop !== 'none'
+                            ? profile.backdrop === 'night_lamp'
+                              ? 'rgba(35,32,42,0.82)'
+                              : 'rgba(255,255,255,0.84)'
+                            : 'transparent',
+                      }}
+                    >
                       <div
-                        className="h-full rounded-full transition-all duration-300"
-                        style={{ width: `${Math.round(lvl.progress * 100)}%`, backgroundColor: phase === 'night' ? '#B5673B' : theme.accent }}
-                      />
+                        className="flex items-center justify-between text-[10px] font-bold"
+                        style={{
+                          color: profile.backdrop === 'night_lamp' ? '#EAE4F2' : theme.subText,
+                        }}
+                      >
+                        <span className="truncate">{buddyName} (AI) • Bond {bondPct}%</span>
+                        <span className="shrink-0">{lvl.currentLevelXp}/{lvl.nextLevelXp} XP</span>
+                      </div>
+                      <div
+                        className="h-1.5 rounded-full overflow-hidden"
+                        style={{
+                          backgroundColor:
+                            profile.backdrop === 'night_lamp' ? '#464059' : theme.ringTrack,
+                        }}
+                      >
+                        <div
+                          className="h-full rounded-full transition-all duration-300"
+                          style={{
+                            width: `${Math.round(lvl.progress * 100)}%`,
+                            backgroundColor:
+                              phase === 'night' || profile.backdrop === 'night_lamp'
+                                ? '#E8A95A'
+                                : theme.accent,
+                          }}
+                        />
+                      </div>
                     </div>
-                    <div className="grid grid-cols-4 gap-1.5 pt-0.5">
+                  </div>
+                </KoraBackdrop>
+                <div className="grid grid-cols-4 gap-1.5 pt-0.5">
                       <button
                         type="button"
                         onClick={() => appNavigate('/chat/')}
@@ -491,8 +527,6 @@ export default function KoraHomePage() {
                         Recap
                       </button>
                     </div>
-                  </div>
-                </div>
               </div>
             </div>
           </DynamicSkyBanner>
@@ -618,6 +652,9 @@ export default function KoraHomePage() {
             </div>
           </div>
         </div>
+
+        {/* 60-Second "Close the Day" Wind-Down Ritual (shows gently before sleepTime) */}
+        <CloseTheDayCard profile={profile} onSaved={loadAll} />
 
         {/* 3x DAILY COLOR-CODED MOOD CHECK-IN */}
         <section data-gsap="card" className="bg-white border border-[#E5D8C9] rounded-3xl p-4 space-y-2.5">

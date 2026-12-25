@@ -24,6 +24,213 @@ export interface HabitPairLink {
   pct: number;
 }
 
+export interface CrossPillarInsight {
+  id: string;
+  category: 'sleep_spend' | 'steps_focus' | 'water_mood' | 'screen_sleep' | 'habits_mood' | 'starter';
+  headline: string;
+  detail: string;
+  color: string;
+  bg: string;
+  border: string;
+  sampleDays: number;
+}
+
+/**
+ * Spots real cross-pillar patterns from the user's logged days across
+ * Sleep, Spend, Steps, Focus, Water, Screen Time, Habits, and Mood.
+ */
+export async function computeCrossPillarInsights(): Promise<CrossPillarInsight[]> {
+  const [healthLogs, txs, focusSessions, moods, habits] = await Promise.all([
+    db.healthLogs.toArray().catch(() => []),
+    db.transactions.toArray().catch(() => []),
+    db.focusSessions.toArray().catch(() => []),
+    db.moodEntries.toArray().catch(() => []),
+    db.habits.toArray().catch(() => []),
+  ]);
+
+  // Index per-day metrics
+  const spendByDate = new Map<string, number>();
+  for (const t of txs) {
+    if (t.status === 'cancelled' || t.type === 'credit' || !t.date) continue;
+    const amt = t.amount_paise ? Math.abs(t.amount_paise) / 100 : Math.abs(Number(t.amount || 0));
+    spendByDate.set(t.date, (spendByDate.get(t.date) || 0) + amt);
+  }
+
+  const focusByDate = new Map<string, number>();
+  for (const f of focusSessions) {
+    if (f.mode !== 'focus') continue;
+    const d = toLocalDateStr(new Date(f.completedAt));
+    focusByDate.set(d, (focusByDate.get(d) || 0) + (f.durationMin || 0));
+  }
+
+  const moodByDate = new Map<string, number[]>();
+  for (const m of moods) {
+    if (!m.date) continue;
+    const arr = moodByDate.get(m.date) || [];
+    arr.push(m.score);
+    moodByDate.set(m.date, arr);
+  }
+
+  const habitCountByDate = new Map<string, number>();
+  for (const h of habits) {
+    for (const d of h.completedDates || []) {
+      habitCountByDate.set(d, (habitCountByDate.get(d) || 0) + 1);
+    }
+  }
+
+  const avg = (arr: number[]) => (arr.length ? arr.reduce((s, n) => s + n, 0) / arr.length : 0);
+  const out: CrossPillarInsight[] = [];
+
+  // 1. Sleep (7h+) vs Daily Spend
+  const goodSleepSpend: number[] = [];
+  const shortSleepSpend: number[] = [];
+  for (const h of healthLogs) {
+    if (!h.sleepHours || !spendByDate.has(h.date)) continue;
+    if (h.sleepHours >= 7) goodSleepSpend.push(spendByDate.get(h.date)!);
+    else shortSleepSpend.push(spendByDate.get(h.date)!);
+  }
+  if (goodSleepSpend.length >= 2 && shortSleepSpend.length >= 1) {
+    const gAvg = avg(goodSleepSpend);
+    const sAvg = avg(shortSleepSpend);
+    if (sAvg > 0 && Math.abs(gAvg - sAvg) / sAvg >= 0.08) {
+      const pct = Math.round(((sAvg - gAvg) / sAvg) * 100);
+      if (pct > 0) {
+        out.push({
+          id: 'sleep_spend',
+          category: 'sleep_spend',
+          headline: `You spend ${pct}% less on 7h+ sleep days`,
+          detail: `Avg spend is lower after full rest (${Math.round(gAvg)} vs ${Math.round(sAvg)} on shorter nights).`,
+          color: '#2A6B4F',
+          bg: '#EDF5F0',
+          border: '#C4DFCF',
+          sampleDays: goodSleepSpend.length + shortSleepSpend.length,
+        });
+      }
+    }
+  }
+
+  // 2. Steps (6k+) vs Focus Minutes
+  const activeFocus: number[] = [];
+  const lightFocus: number[] = [];
+  for (const h of healthLogs) {
+    if (!h.steps || !focusByDate.has(h.date)) continue;
+    if (h.steps >= 6000) activeFocus.push(focusByDate.get(h.date)!);
+    else lightFocus.push(focusByDate.get(h.date)!);
+  }
+  if (activeFocus.length >= 2 && lightFocus.length >= 1) {
+    const aAvg = avg(activeFocus);
+    const lAvg = avg(lightFocus);
+    if (lAvg > 0 && aAvg > lAvg * 1.1) {
+      const pct = Math.round(((aAvg - lAvg) / lAvg) * 100);
+      out.push({
+        id: 'steps_focus',
+        category: 'steps_focus',
+        headline: `Focus jumps ${pct}% on 6k+ step days`,
+        detail: `Avg ${Math.round(aAvg)} min focus when you walk 6,000+ steps vs ${Math.round(lAvg)} min on lighter days.`,
+        color: '#B56338',
+        bg: '#FDF3EC',
+        border: '#ECCEB9',
+        sampleDays: activeFocus.length + lightFocus.length,
+      });
+    }
+  }
+
+  // 3. Water (2L+) vs Mood
+  const hydratedMood: number[] = [];
+  const lowWaterMood: number[] = [];
+  for (const h of healthLogs) {
+    if (!h.waterMl || !moodByDate.has(h.date)) continue;
+    const dayMood = avg(moodByDate.get(h.date)!);
+    if (h.waterMl >= 2000) hydratedMood.push(dayMood);
+    else lowWaterMood.push(dayMood);
+  }
+  if (hydratedMood.length >= 2 && lowWaterMood.length >= 1) {
+    const hAvg = avg(hydratedMood);
+    const lAvg = avg(lowWaterMood);
+    if (hAvg > lAvg + 0.25) {
+      out.push({
+        id: 'water_mood',
+        category: 'water_mood',
+        headline: `Mood averages ${hAvg.toFixed(1)}/5 on 2L+ water days`,
+        detail: `That is +${(hAvg - lAvg).toFixed(1)} higher than days under 2 L (${lAvg.toFixed(1)}/5).`,
+        color: '#1E7585',
+        bg: '#EAF4F6',
+        border: '#BFE0E6',
+        sampleDays: hydratedMood.length + lowWaterMood.length,
+      });
+    }
+  }
+
+  // 4. Screen Time (<4h) vs Sleep
+  const lowScreenSleep: number[] = [];
+  const highScreenSleep: number[] = [];
+  for (const h of healthLogs) {
+    if (!h.screenTimeMin || !h.sleepHours) continue;
+    if (h.screenTimeMin < 240) lowScreenSleep.push(h.sleepHours);
+    else highScreenSleep.push(h.sleepHours);
+  }
+  if (lowScreenSleep.length >= 2 && highScreenSleep.length >= 1) {
+    const lAvg = avg(lowScreenSleep);
+    const hAvg = avg(highScreenSleep);
+    if (lAvg > hAvg + 0.3) {
+      out.push({
+        id: 'screen_sleep',
+        category: 'screen_sleep',
+        headline: `You sleep ${(lAvg - hAvg).toFixed(1)}h longer under 4h screen time`,
+        detail: `${lAvg.toFixed(1)}h avg sleep on lighter phone days vs ${hAvg.toFixed(1)}h on heavier days.`,
+        color: '#6B518A',
+        bg: '#F4EFFA',
+        border: '#D5C6E6',
+        sampleDays: lowScreenSleep.length + highScreenSleep.length,
+      });
+    }
+  }
+
+  // 5. Habits vs Mood
+  const highHabitMood: number[] = [];
+  const lowHabitMood: number[] = [];
+  if (habits.length > 0) {
+    const threshold = Math.max(1, Math.ceil(habits.length / 2));
+    for (const [date, scores] of Array.from(moodByDate.entries())) {
+      const done = habitCountByDate.get(date) || 0;
+      if (done >= threshold) highHabitMood.push(avg(scores));
+      else lowHabitMood.push(avg(scores));
+    }
+    if (highHabitMood.length >= 2 && lowHabitMood.length >= 1) {
+      const hiAvg = avg(highHabitMood);
+      const loAvg = avg(lowHabitMood);
+      if (hiAvg > loAvg + 0.25) {
+        out.push({
+          id: 'habits_mood',
+          category: 'habits_mood',
+          headline: `Higher mood when you finish half your habits`,
+          detail: `${hiAvg.toFixed(1)}/5 mood vs ${loAvg.toFixed(1)}/5 on quieter days.`,
+          color: '#3B628A',
+          bg: '#EEF4FA',
+          border: '#C5D8EC',
+          sampleDays: highHabitMood.length + lowHabitMood.length,
+        });
+      }
+    }
+  }
+
+  if (out.length === 0) {
+    out.push({
+      id: 'starter_learning',
+      category: 'starter',
+      headline: 'Cross-pillar patterns unlock automatically',
+      detail:
+        'Keep using HeyPal for a few days — sleep, steps, spend, mood, and focus correlations appear here privately on-device.',
+      color: '#9E6E2B',
+      bg: '#FAF3E7',
+      border: '#E4D1B4',
+      sampleDays: healthLogs.length,
+    });
+  }
+
+  return out.slice(0, 4);
+}
+
 export interface AdaptiveSnapshot {
   updatedAt: string;
   completionRatePct: number;

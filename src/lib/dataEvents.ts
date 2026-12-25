@@ -7,6 +7,7 @@ export type DataUpdateKind =
   | 'medicines'
   | 'reminders'
   | 'routine'
+  | 'journal'
   | 'all';
 
 /**

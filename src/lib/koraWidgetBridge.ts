@@ -52,10 +52,11 @@ export async function syncKoraWidgetSnapshot(): Promise<void> {
     const habitsDone = habits.filter((h) => h.completedDates?.includes(today) || h.lastDoneDate === today).length;
     const habitsPct = habitsTotal > 0 ? Math.round((habitsDone / habitsTotal) * 100) : 0;
     const bestStreak = habits.reduce((mx, h) => Math.max(mx, h.streak || 0), 0);
-    const pendingHabitNames = habits
-      .filter((h) => !h.completedDates?.includes(today) && h.lastDoneDate !== today)
-      .slice(0, 2)
-      .map((h) => h.name);
+    const pendingHabits = habits.filter(
+      (h) => !h.completedDates?.includes(today) && h.lastDoneDate !== today
+    );
+    const pendingHabitNames = pendingHabits.slice(0, 2).map((h) => h.name);
+    const topPendingHabit = restDay ? undefined : pendingHabits[0];
     const nextHabits = restDay
       ? 'Rest day — pause & recharge'
       : habitsTotal === 0
@@ -101,14 +102,22 @@ export async function syncKoraWidgetSnapshot(): Promise<void> {
         todaySpent: `${money.currency}${money.todaySpent}`,
         waterText: `${waterPct}%`,
         waterMl: formatLitres(health.waterMl),
+        waterMlNum: Math.round(health.waterMl || 0),
+        waterGoalMl: waterGoal,
         stepsText: steps.toLocaleString(),
+        stepsScore,
+        sleepScore,
         topTask: restDay ? 'Rest day — take it easy' : openTask?.title || 'All tasks done',
         restDay,
         // Habits widget
         habitsDoneText: `${habitsDone}/${habitsTotal}`,
+        habitsDoneNum: habitsDone,
+        habitsTotalNum: habitsTotal,
         habitsPct,
         habitsStreak: `${bestStreak}d streak`,
         nextHabits,
+        topPendingHabitId: topPendingHabit?.id || '',
+        topPendingHabitName: topPendingHabit?.name || '',
         // Health widget
         healthScore,
         caloriesText: `${autoCalories.toLocaleString()} kcal`,

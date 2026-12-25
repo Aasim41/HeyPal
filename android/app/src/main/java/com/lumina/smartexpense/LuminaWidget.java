@@ -45,9 +45,9 @@ public class LuminaWidget extends AppWidgetProvider {
         views.setTextViewText(R.id.widget_steps_text, displaySteps);
         views.setTextViewText(R.id.widget_budget_label, displayTask);
 
-        views.setOnClickPendingIntent(R.id.widget_focus_button, createShortcutIntent(context, "https://localhost/life/focus/", 10));
-        views.setOnClickPendingIntent(R.id.widget_water_button, createShortcutIntent(context, "https://localhost/life/health/", 11));
-        views.setOnClickPendingIntent(R.id.widget_chat_button, createShortcutIntent(context, "https://localhost/chat/", 12));
+        views.setOnClickPendingIntent(R.id.widget_focus_button, HeyPalWidgetRefresh.createDeepLinkIntent(context, "https://localhost/life/focus/", 10));
+        views.setOnClickPendingIntent(R.id.widget_water_button, HeyPalWidgetRefresh.createSilentActionIntent(context, "water_250", "{}", 110));
+        views.setOnClickPendingIntent(R.id.widget_chat_button, HeyPalWidgetRefresh.createDeepLinkIntent(context, "https://localhost/chat/", 12));
 
         Intent mainIntent = new Intent(context, MainActivity.class);
         mainIntent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);

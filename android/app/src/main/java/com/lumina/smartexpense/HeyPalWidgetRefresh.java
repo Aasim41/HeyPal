@@ -6,10 +6,12 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
+import android.os.Build;
 
 /**
- * Shared helper for refreshing all 4 HeyPal Home Screen widgets instantly
- * and creating deep-link PendingIntents.
+ * Shared helper for refreshing all 4 HeyPal Home Screen widgets instantly,
+ * creating deep-link PendingIntents, and creating silent BroadcastReceiver actions
+ * that NEVER launch the app.
  */
 public final class HeyPalWidgetRefresh {
 
@@ -20,12 +22,24 @@ public final class HeyPalWidgetRefresh {
         intent.setAction(Intent.ACTION_VIEW);
         intent.setData(Uri.parse(uriStr));
         intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-        return PendingIntent.getActivity(
-            context,
-            requestCode,
-            intent,
-            PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
-        );
+        int flags = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0);
+        return PendingIntent.getActivity(context, requestCode, intent, flags);
+    }
+
+    static PendingIntent createSilentActionIntent(
+        Context context,
+        String actionId,
+        String payloadJson,
+        int requestCode
+    ) {
+        Intent intent = new Intent(context, NotificationSilentActionReceiver.class);
+        intent.setAction("com.heypal.app.WIDGET_ACTION_" + actionId + "_" + requestCode);
+        intent.putExtra(NotificationSilentActionReceiver.EXTRA_NOTIF_ID, -1);
+        intent.putExtra(NotificationSilentActionReceiver.EXTRA_ACTION_ID, actionId);
+        intent.putExtra(NotificationSilentActionReceiver.EXTRA_PAYLOAD, payloadJson != null ? payloadJson : "{}");
+        intent.putExtra(NotificationSilentActionReceiver.EXTRA_FROM_WIDGET, true);
+        int flags = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0);
+        return PendingIntent.getBroadcast(context, requestCode, intent, flags);
     }
 
     public static void refreshAll(Context context) {

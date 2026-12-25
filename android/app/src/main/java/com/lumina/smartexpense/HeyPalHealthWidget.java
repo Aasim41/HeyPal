@@ -49,6 +49,10 @@ public class HeyPalHealthWidget extends AppWidgetProvider {
             HeyPalWidgetRefresh.createDeepLinkIntent(context, "https://localhost/life/health/", 30)
         );
         views.setOnClickPendingIntent(
+            R.id.health_widget_add_water_button,
+            HeyPalWidgetRefresh.createSilentActionIntent(context, "water_250", "{}", 310)
+        );
+        views.setOnClickPendingIntent(
             R.id.health_widget_open_button,
             HeyPalWidgetRefresh.createDeepLinkIntent(context, "https://localhost/life/health/", 31)
         );

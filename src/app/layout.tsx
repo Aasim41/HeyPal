@@ -5,6 +5,7 @@ import "./globals.css";
 import { GlobalBackHandler } from "@/components/GlobalBackHandler";
 import { KoraNotificationBootstrap } from "@/components/KoraNotificationBootstrap";
 import { KoraFocusProvider } from "@/components/KoraFocusProvider";
+import { BiometricLockGate } from "@/components/BiometricLockGate";
 
 export const metadata: Metadata = {
   title: "HeyPal — Daily Life Companion",
@@ -60,9 +61,11 @@ export default function RootLayout({
         <GlobalBackHandler />
         <KoraNotificationBootstrap />
         <KoraFocusProvider>
-          <main className="w-full max-w-md mx-auto min-h-screen relative bg-[#FAF6F1] overflow-x-hidden shadow-[0_0_60px_rgba(122,84,59,0.08)]">
-            {children}
-          </main>
+          <BiometricLockGate>
+            <main className="w-full max-w-md mx-auto min-h-screen relative bg-[#FAF6F1] overflow-x-hidden shadow-[0_0_60px_rgba(122,84,59,0.08)]">
+              {children}
+            </main>
+          </BiometricLockGate>
         </KoraFocusProvider>
         <Toaster 
           position="top-center"

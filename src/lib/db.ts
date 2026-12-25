@@ -403,6 +403,9 @@ export interface DBKoraProfile {
   accessory: string;
   eyeStyle?: string;   // pill | dots | arcs | wink | spark | calm
   cheekStyle?: string; // none | blush | freckles | dots
+  backdrop?: string;   // none | coffee_desk | window | terrace | night_lamp | garden
+  biometricLockEnabled?: boolean;
+  lastClosedDate?: string; // YYYY-MM-DD when 60-sec "Close the Day" ritual was saved
   persona: KoraPersona;
   aiProvider: KoraAiProvider;
   groqApiKey: string;

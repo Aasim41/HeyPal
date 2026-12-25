@@ -179,16 +179,30 @@
             android:singleLine="true" />
 
         <TextView
+            android:id="@+id/health_widget_add_water_button"
+            android:layout_width="wrap_content"
+            android:layout_height="match_parent"
+            android:paddingStart="10dp"
+            android:paddingEnd="10dp"
+            android:text="+0.25 L"
+            android:gravity="center"
+            android:textColor="#FAF6F1"
+            android:background="@drawable/heypal_widget_pill_green"
+            android:textSize="10sp"
+            android:textStyle="bold"
+            android:layout_marginEnd="6dp" />
+
+        <TextView
             android:id="@+id/health_widget_open_button"
             android:layout_width="wrap_content"
             android:layout_height="match_parent"
-            android:paddingStart="12dp"
-            android:paddingEnd="12dp"
+            android:paddingStart="10dp"
+            android:paddingEnd="10dp"
             android:text="Open"
             android:gravity="center"
             android:textColor="#2A6B4F"
             android:background="@drawable/heypal_widget_pill_soft"
-            android:textSize="11sp"
+            android:textSize="10sp"
             android:textStyle="bold" />
     </LinearLayout>
 </LinearLayout>

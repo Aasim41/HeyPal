@@ -26,6 +26,7 @@ import {
 } from 'lucide-react';
 import { BottomNav } from '@/components/BottomNav';
 import { KoraAvatar } from '@/components/KoraAvatar';
+import { KoraBackdrop } from '@/components/KoraBackdrop';
 import { CircularProgress } from '@/components/CircularProgress';
 import { useKoraGsapEntrance } from '@/components/KoraGsapMotion';
 import {
@@ -33,6 +34,7 @@ import {
   computeLevelFromXp,
   ensureKoraProfile,
   KORA_ACCESSORIES,
+  KORA_BACKDROPS,
   KORA_BADGES,
   KORA_CHEEK_STYLES,
   KORA_EYE_STYLES,
@@ -252,7 +254,7 @@ export default function PlayPage() {
   };
 
   const equipItem = async (
-    field: 'palette' | 'aura' | 'accessory' | 'eyeStyle' | 'cheekStyle',
+    field: 'palette' | 'aura' | 'accessory' | 'eyeStyle' | 'cheekStyle' | 'backdrop',
     id: string,
     unlockLevel: number
   ) => {
@@ -471,7 +473,7 @@ export default function PlayPage() {
         {/* Style / Wardrobe */}
         {view === 'wardrobe' && (
           <div className="space-y-4" data-gsap="card">
-            <div className="bg-white border border-[#E2D8CE] rounded-3xl p-5 flex flex-col items-center gap-3.5">
+            <KoraBackdrop backdropId={profile?.backdrop || 'none'} className="p-5 flex flex-col items-center gap-3.5 rounded-3xl">
               <KoraAvatar
                 mood={mood}
                 paletteId={profile?.palette}
@@ -490,14 +492,14 @@ export default function PlayPage() {
                     className={`px-2.5 py-1 rounded-full text-[10px] font-bold capitalize border ${
                       mood === m
                         ? 'bg-[#2A6B4F] border-[#2A6B4F] text-white'
-                        : 'bg-[#FAF6F1] border-[#E2D8CE] text-[#6B4D38]'
+                        : 'bg-white border-[#E2D8CE] text-[#6B4D38]'
                     }`}
                   >
                     {m}
                   </button>
                 ))}
               </div>
-            </div>
+            </KoraBackdrop>
 
             <div className="space-y-2">
               <h3 className="text-xs font-bold text-[#795548] uppercase tracking-wider flex items-center gap-1.5">
@@ -573,6 +575,39 @@ export default function PlayPage() {
                           Lv.{ey.unlockLevel}
                         </span>
                       )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <h3 className="text-xs font-bold text-[#795548] uppercase tracking-wider">Room Backdrop</h3>
+              <div className="grid grid-cols-3 gap-2">
+                {KORA_BACKDROPS.map((bd) => {
+                  const locked = lvl.level < bd.unlockLevel;
+                  const active = (profile?.backdrop || 'none') === bd.id;
+                  return (
+                    <button
+                      key={bd.id}
+                      type="button"
+                      onClick={() => equipItem('backdrop', bd.id, bd.unlockLevel)}
+                      className={`p-2 rounded-2xl border text-center ${
+                        active ? 'border-[#3E2723] bg-[#EFE6DC]' : 'border-[#E2D8CE] bg-white'
+                      }`}
+                    >
+                      <div
+                        className="w-full h-9 rounded-xl mb-1.5 border"
+                        style={{
+                          backgroundColor: bd.bg,
+                          borderColor: bd.border,
+                          opacity: locked ? 0.4 : 1,
+                        }}
+                      />
+                      <p className="text-[11px] font-bold text-[#2B1D16] flex items-center justify-center gap-1 truncate">
+                        {locked && <Lock className="w-2.5 h-2.5 shrink-0" />} {bd.name}
+                      </p>
+                      {locked && <p className="text-[9px] text-[#8C7365]">Lv.{bd.unlockLevel}</p>}
                     </button>
                   );
                 })}

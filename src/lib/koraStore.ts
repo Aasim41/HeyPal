@@ -235,6 +235,23 @@ export const KORA_CHEEK_STYLES = [
   { id: 'dots', name: 'Spots', unlockLevel: 3 },
 ];
 
+export interface KoraBackdropItem {
+  id: string;
+  name: string;
+  unlockLevel: number;
+  bg: string;
+  border: string;
+}
+
+export const KORA_BACKDROPS: KoraBackdropItem[] = [
+  { id: 'none', name: 'Plain', unlockLevel: 1, bg: '#FAF6F1', border: '#E5D8C9' },
+  { id: 'coffee_desk', name: 'Coffee Desk', unlockLevel: 1, bg: '#F2E7D8', border: '#DCC8B0' },
+  { id: 'window', name: 'Window', unlockLevel: 2, bg: '#EAF1F4', border: '#C6D7E0' },
+  { id: 'terrace', name: 'Terrace', unlockLevel: 3, bg: '#F5EADE', border: '#DFC7AE' },
+  { id: 'night_lamp', name: 'Night Lamp', unlockLevel: 4, bg: '#23202A', border: '#3A3447' },
+  { id: 'garden', name: 'Garden', unlockLevel: 5, bg: '#E7F1E8', border: '#C0D7C3' },
+];
+
 export interface KoraBadge {
   id: string;
   name: string;

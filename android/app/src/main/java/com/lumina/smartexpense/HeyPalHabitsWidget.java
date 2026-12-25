@@ -17,6 +17,8 @@ public class HeyPalHabitsWidget extends AppWidgetProvider {
         String doneText = "0/0";
         String streakText = "0d streak";
         String nextText = "Tap to check habits";
+        String topHabitId = "";
+        String topHabitName = "";
         int pct = 0;
 
         if (koraJson != null && !koraJson.isEmpty()) {
@@ -25,6 +27,8 @@ public class HeyPalHabitsWidget extends AppWidgetProvider {
                 doneText = obj.optString("habitsDoneText", "0/0");
                 streakText = obj.optString("habitsStreak", "0d streak");
                 nextText = obj.optString("nextHabits", "All habits complete");
+                topHabitId = obj.optString("topPendingHabitId", "");
+                topHabitName = obj.optString("topPendingHabitName", "");
                 pct = Math.max(0, Math.min(100, obj.optInt("habitsPct", 0)));
             } catch (Exception ignored) {
             }
@@ -40,10 +44,30 @@ public class HeyPalHabitsWidget extends AppWidgetProvider {
             R.id.habits_widget_root,
             HeyPalWidgetRefresh.createDeepLinkIntent(context, "https://localhost/life/tasks/", 20)
         );
-        views.setOnClickPendingIntent(
-            R.id.habits_widget_open_button,
-            HeyPalWidgetRefresh.createDeepLinkIntent(context, "https://localhost/life/tasks/", 21)
-        );
+
+        if (topHabitId != null && !topHabitId.isEmpty()) {
+            String btnLabel = topHabitName.isEmpty() ? "Check Top" : "Done: " + topHabitName;
+            if (btnLabel.length() > 16) {
+                btnLabel = btnLabel.substring(0, 15) + "…";
+            }
+            views.setTextViewText(R.id.habits_widget_open_button, btnLabel);
+            String payloadJson = "{}";
+            try {
+                JSONObject p = new JSONObject();
+                p.put("habitId", topHabitId);
+                payloadJson = p.toString();
+            } catch (Exception ignored) {}
+            views.setOnClickPendingIntent(
+                R.id.habits_widget_open_button,
+                HeyPalWidgetRefresh.createSilentActionIntent(context, "habit_done", payloadJson, 210)
+            );
+        } else {
+            views.setTextViewText(R.id.habits_widget_open_button, "Open Habits");
+            views.setOnClickPendingIntent(
+                R.id.habits_widget_open_button,
+                HeyPalWidgetRefresh.createDeepLinkIntent(context, "https://localhost/life/tasks/", 21)
+            );
+        }
 
         appWidgetManager.updateAppWidget(appWidgetId, views);
     }

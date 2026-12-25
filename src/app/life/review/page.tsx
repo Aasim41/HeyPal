@@ -1,12 +1,13 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { ArrowLeft, Download, CheckSquare, Timer, Dumbbell, Smile, Wallet, Droplets, Flame, Footprints, Moon, Smartphone } from 'lucide-react';
+import { ArrowLeft, Download, CheckSquare, Timer, Dumbbell, Smile, Wallet, Droplets, Flame, Footprints, Moon, Smartphone, Lightbulb } from 'lucide-react';
 import { BottomNav } from '@/components/BottomNav';
 import { CircularProgress } from '@/components/CircularProgress';
 import { useKoraGsapEntrance } from '@/components/KoraGsapMotion';
 import { db, toLocalDateStr } from '@/lib/db';
 import { currencySymbol, ensureKoraProfile, estimateCaloriesFromSteps, formatLitres } from '@/lib/koraStore';
+import { computeCrossPillarInsights, type CrossPillarInsight } from '@/lib/adaptiveEngine';
 import { downloadMonthlyPdfReport } from '@/lib/koraPdfReport';
 import { subscribeDataUpdated } from '@/lib/dataEvents';
 import { appNavigate } from '@/lib/utils';
@@ -46,6 +47,7 @@ export default function WeeklyReviewPage() {
     currency: '₹',
   });
   const [compare, setCompare] = useState<CompareMetric[]>([]);
+  const [crossInsights, setCrossInsights] = useState<CrossPillarInsight[]>([]);
   const [selectedMetricId, setSelectedMetricId] = useState<string>('steps');
   const [exporting, setExporting] = useState(false);
   const [yearInfo, setYearInfo] = useState<{ year: number; pct: number; daysLeft: number } | null>(null);
@@ -242,6 +244,10 @@ export default function WeeklyReviewPage() {
         currency: cur,
       });
     });
+
+    computeCrossPillarInsights()
+      .then((list) => setCrossInsights(list))
+      .catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -453,6 +459,43 @@ export default function WeeklyReviewPage() {
             </div>
           );
         })()}
+
+        {/* Cross-Pillar Life Insights Card */}
+        {crossInsights.length > 0 && (
+          <div className="bg-white border border-[#E3D9CA] rounded-3xl p-4 space-y-3" data-gsap="card">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <span className="w-7 h-7 rounded-xl bg-[#FAF0DD] text-[#9E6E2B] flex items-center justify-center">
+                  <Lightbulb className="w-4 h-4" />
+                </span>
+                <div>
+                  <h2 className="text-sm font-bold text-[#35261A] leading-tight">Cross-Pillar Insights</h2>
+                  <p className="text-[11px] text-[#79624E]">Patterns noticed privately on your device</p>
+                </div>
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              {crossInsights.map((ins) => (
+                <div
+                  key={ins.id}
+                  className="rounded-2xl border p-3 space-y-0.5"
+                  style={{ backgroundColor: ins.bg, borderColor: ins.border }}
+                >
+                  <p className="text-xs font-bold" style={{ color: ins.color }}>
+                    {ins.headline}
+                  </p>
+                  <p className="text-[11px] text-[#4E3B2B] leading-snug">{ins.detail}</p>
+                  {ins.sampleDays > 0 && ins.category !== 'starter' && (
+                    <p className="text-[9px] font-bold uppercase tracking-wide text-[#79624E] pt-0.5">
+                      Based on {ins.sampleDays} logged days
+                    </p>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
 
         <div className="bg-white border border-[#E3D9CA] rounded-3xl p-4 space-y-3" data-gsap="card">
           <h2 className="text-sm font-bold text-[#35261A]">Monthly PDF Statement</h2>

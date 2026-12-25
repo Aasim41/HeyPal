@@ -14,6 +14,7 @@ import {
   ShieldCheck,
   MessageCircle,
   Lock,
+  Fingerprint,
   Clock,
   HelpCircle,
   ArrowRight,
@@ -40,6 +41,11 @@ import {
   scheduleStaggeredDailyFlow,
 } from '@/lib/koraNotifications';
 import { downloadMonthlyPdfReport } from '@/lib/koraPdfReport';
+import {
+  checkBiometricAvailable,
+  isBiometricPlatform,
+  promptBiometricUnlock,
+} from '@/lib/nativeBiometric';
 import {
   PROACTIVE_OPTIONS,
   TONE_OPTIONS,
@@ -421,6 +427,45 @@ export default function AccountPage() {
                   <span className="flex items-center gap-1"><Lock className="w-3.5 h-3.5 text-[#1D7A5F]" /> Encrypt chats &amp; memories</span>
                   <button type="button" onClick={() => setForm({ ...form, encryptionEnabled: form.encryptionEnabled === false })} className={`w-10 h-5 rounded-full p-0.5 ${form.encryptionEnabled !== false ? 'bg-[#1D7A5F]' : 'bg-[#C4D6CF]'}`}>
                     <div className={`w-4 h-4 rounded-full bg-white transition-transform ${form.encryptionEnabled !== false ? 'translate-x-5' : ''}`} />
+                  </button>
+                </div>
+                <div className="flex items-center justify-between text-xs font-semibold">
+                  <div className="pr-2">
+                    <span className="flex items-center gap-1"><Fingerprint className="w-3.5 h-3.5 text-[#2A6B4F]" /> App lock (Fingerprint / PIN)</span>
+                    <span className="text-[10px] font-normal text-[#7A6150]">Protects Journal, Chats &amp; Money</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const next = !form.biometricLockEnabled;
+                      if (next) {
+                        if (!isBiometricPlatform()) {
+                          toast('Fingerprint lock activates on the Android app');
+                          return;
+                        }
+                        const avail = await checkBiometricAvailable();
+                        if (!avail) {
+                          toast.error('Set up fingerprint or screen lock on your phone first');
+                          return;
+                        }
+                        const res = await promptBiometricUnlock(
+                          'Enable App Lock',
+                          'Verify once to protect HeyPal'
+                        );
+                        if (!res.verified) {
+                          toast.error('Verification cancelled');
+                          return;
+                        }
+                      }
+                      const updated = { ...form, biometricLockEnabled: next };
+                      setForm(updated);
+                      await updateKoraProfile({ biometricLockEnabled: next });
+                      toast.success(next ? 'App lock enabled' : 'App lock turned off');
+                    }}
+                    className={`w-10 h-5 rounded-full p-0.5 shrink-0 ${form.biometricLockEnabled ? 'bg-[#2A6B4F]' : 'bg-[#C4D6CF]'}`}
+                    aria-label="Toggle fingerprint or PIN app lock"
+                  >
+                    <div className={`w-4 h-4 rounded-full bg-white transition-transform ${form.biometricLockEnabled ? 'translate-x-5' : ''}`} />
                   </button>
                 </div>
                 <button type="button" onClick={() => appNavigate('/chat/')} className="w-full py-2 rounded-xl bg-[#FFF1E2] border border-[#EBCFB0] text-xs font-bold text-[#B5673B] flex items-center justify-center gap-1">

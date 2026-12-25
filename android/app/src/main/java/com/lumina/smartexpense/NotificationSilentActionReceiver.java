@@ -8,6 +8,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.os.Build;
+import android.widget.Toast;
 import androidx.core.app.NotificationCompat;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -27,6 +28,7 @@ public class NotificationSilentActionReceiver extends BroadcastReceiver {
     public static final String EXTRA_BODY = "heypal_body";
     public static final String EXTRA_CHANNEL_ID = "heypal_channel_id";
     public static final String EXTRA_PAYLOAD = "heypal_payload";
+    public static final String EXTRA_FROM_WIDGET = "heypal_from_widget";
 
     @Override
     public void onReceive(Context context, Intent intent) {
@@ -37,6 +39,7 @@ public class NotificationSilentActionReceiver extends BroadcastReceiver {
         String body = intent.getStringExtra(EXTRA_BODY);
         String channelId = intent.getStringExtra(EXTRA_CHANNEL_ID);
         String payload = intent.getStringExtra(EXTRA_PAYLOAD);
+        boolean fromWidget = intent.getBooleanExtra(EXTRA_FROM_WIDGET, false);
 
         NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
         if (nm != null && notifId != -1) {
@@ -104,8 +107,72 @@ public class NotificationSilentActionReceiver extends BroadcastReceiver {
             prefs.edit().putString(KEY_QUEUE, arr.toString()).apply();
         } catch (Exception ignored) {}
 
-        // Update quick confirmation notification silently? Simply cancel cleanly — zero interruption!
-        // Optional subtle update for water/mood is avoided so notification shade stays clean.
+        // Immediately update live widget cache + refresh all 4 home screen widgets without opening app
+        updateWidgetStateSilently(context, actionId, fromWidget);
+    }
+
+    private void updateWidgetStateSilently(Context context, String actionId, boolean showToast) {
+        try {
+            SharedPreferences capPrefs = context.getSharedPreferences("CapacitorStorage", Context.MODE_PRIVATE);
+            String raw = capPrefs.getString("kora_widget_data", null);
+            if (raw == null || raw.isEmpty()) return;
+            JSONObject obj = new JSONObject(raw);
+            boolean changed = false;
+            String toastMsg = null;
+
+            if ("water_250".equals(actionId) || "water_500".equals(actionId)) {
+                int addMl = "water_500".equals(actionId) ? 500 : 250;
+                int curMl = obj.optInt("waterMlNum", 0);
+                int goalMl = Math.max(1, obj.optInt("waterGoalMl", 2500));
+                int nextMl = curMl + addMl;
+                int waterPct = Math.min(100, Math.round((nextMl * 100f) / goalMl));
+                String formattedL = formatLitres(nextMl);
+                obj.put("waterMlNum", nextMl);
+                obj.put("waterMl", formattedL);
+                obj.put("waterText", waterPct + "%");
+                int stepsScore = obj.optInt("stepsScore", 0);
+                int sleepScore = obj.optInt("sleepScore", 0);
+                int waterScore = Math.min(35, Math.round((nextMl * 35f) / goalMl));
+                obj.put("healthScore", Math.min(100, waterScore + stepsScore + sleepScore));
+                changed = true;
+                toastMsg = "+" + formatLitres(addMl) + " water (" + formattedL + " today)";
+            } else if ("habit_done".equals(actionId)) {
+                String topName = obj.optString("topPendingHabitName", "");
+                int done = obj.optInt("habitsDoneNum", 0);
+                int total = obj.optInt("habitsTotalNum", 0);
+                if (total > 0 && done < total) {
+                    done += 1;
+                }
+                int pct = total > 0 ? Math.round((done * 100f) / total) : 0;
+                obj.put("habitsDoneNum", done);
+                obj.put("habitsDoneText", done + "/" + total);
+                obj.put("habitsPct", pct);
+                obj.put("topPendingHabitId", "");
+                obj.put("topPendingHabitName", "");
+                obj.put("nextHabits", done >= total && total > 0 ? "All habits complete" : "Open to view remaining");
+                changed = true;
+                toastMsg = topName.isEmpty() ? "Habit checked off" : "Done: " + topName;
+            }
+
+            if (changed) {
+                capPrefs.edit().putString("kora_widget_data", obj.toString()).apply();
+                HeyPalWidgetRefresh.refreshAll(context);
+                if (showToast && toastMsg != null) {
+                    Toast.makeText(context, toastMsg, Toast.LENGTH_SHORT).show();
+                }
+            }
+        } catch (Exception ignored) {}
+    }
+
+    private static String formatLitres(int ml) {
+        double l = Math.max(0, ml) / 1000.0;
+        if (Math.abs(l - Math.round(l)) < 0.005) {
+            return Math.round(l) + " L";
+        }
+        String s = String.format(java.util.Locale.US, "%.2f", l);
+        while (s.endsWith("0")) s = s.substring(0, s.length() - 1);
+        if (s.endsWith(".")) s = s.substring(0, s.length() - 1);
+        return s + " L";
     }
 
     public static JSONArray drainQueue(Context context) {

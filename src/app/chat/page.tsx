@@ -17,6 +17,7 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { KoraAvatar } from '@/components/KoraAvatar';
+import { KoraBackdrop } from '@/components/KoraBackdrop';
 import { BottomNav } from '@/components/BottomNav';
 import { VoiceMicButton } from '@/components/VoiceMicButton';
 import {
@@ -33,6 +34,7 @@ import {
 import {
   ensureKoraProfile,
   KORA_ACCESSORIES,
+  KORA_BACKDROPS,
   KORA_CHEEK_STYLES,
   KORA_EYE_STYLES,
   KORA_FRAMES,
@@ -88,6 +90,7 @@ export default function CompanionChatPage() {
   const [accId, setAccId] = useState('none');
   const [eyeStyleId, setEyeStyleId] = useState('pill');
   const [cheekStyleId, setCheekStyleId] = useState('none');
+  const [backdropId, setBackdropId] = useState('none');
 
   const bottomRef = useRef<HTMLDivElement>(null);
 
@@ -115,6 +118,7 @@ export default function CompanionChatPage() {
     setAccId(p.accessory || 'none');
     setEyeStyleId(p.eyeStyle || 'pill');
     setCheekStyleId(p.cheekStyle || 'none');
+    setBackdropId(p.backdrop || 'none');
     setMemories(decMems);
 
     // Seed welcome or proactive follow-up respectfully (no guilt-tripping)
@@ -235,6 +239,7 @@ export default function CompanionChatPage() {
       accessory: accId,
       eyeStyle: eyeStyleId,
       cheekStyle: cheekStyleId,
+      backdrop: backdropId,
       aiProvider: 'offline',
     });
     setProfile(updated);
@@ -281,16 +286,18 @@ export default function CompanionChatPage() {
             <button type="button" onClick={() => appNavigate('/kora/')} className="w-9 h-9 rounded-full bg-white border border-[#E8D2BB] flex items-center justify-center text-[#7A543B] shrink-0 active:scale-95" aria-label="Back to Home">
               <ArrowLeft className="w-4 h-4" />
             </button>
-            <KoraAvatar
-              mood={mood}
-              paletteId={profile?.palette}
-              auraId={profile?.aura}
-              accessoryId={profile?.accessory}
-              eyeStyle={profile?.eyeStyle}
-              cheekStyle={profile?.cheekStyle}
-              size={38}
-              interactive={false}
-            />
+            <KoraBackdrop backdropId={profile?.backdrop || 'none'} className="p-0.5 rounded-xl shrink-0">
+              <KoraAvatar
+                mood={mood}
+                paletteId={profile?.palette}
+                auraId={profile?.aura}
+                accessoryId={profile?.accessory}
+                eyeStyle={profile?.eyeStyle}
+                cheekStyle={profile?.cheekStyle}
+                size={36}
+                interactive={false}
+              />
+            </KoraBackdrop>
             <div className="min-w-0">
               <div className="flex items-center gap-1.5">
                 <h1 className="font-display font-bold text-base text-[#3F2C21] truncate">{displayName}</h1>
@@ -530,22 +537,24 @@ export default function CompanionChatPage() {
               <button type="button" onClick={() => setSheet(null)} aria-label="Close sheet" className="p-2 rounded-full bg-[#FAF6F1] text-[#7A543B]"><X className="w-4 h-4" /></button>
             </div>
 
-            <div className="flex items-center gap-3 p-3 rounded-2xl bg-[#FFF6EB] border border-[#E8CBB0]">
-              <KoraAvatar
-                mood="happy"
-                paletteId={paletteId}
-                auraId={frameId}
-                accessoryId={accId}
-                eyeStyle={eyeStyleId}
-                cheekStyle={cheekStyleId}
-                size={56}
-                interactive={false}
-              />
-              <div className="flex-1">
-                <label className="text-[10px] font-bold uppercase text-[#8A6D57]">Buddy Name</label>
-                <input value={buddyName} onChange={(e) => setBuddyName(e.target.value)} maxLength={20} className="w-full mt-0.5 rounded-xl bg-white border border-[#E8CBB0] px-3 py-1.5 text-sm font-bold outline-none" />
+            <KoraBackdrop backdropId={backdropId} className="p-3 rounded-2xl">
+              <div className="flex items-center gap-3">
+                <KoraAvatar
+                  mood="happy"
+                  paletteId={paletteId}
+                  auraId={frameId}
+                  accessoryId={accId}
+                  eyeStyle={eyeStyleId}
+                  cheekStyle={cheekStyleId}
+                  size={56}
+                  interactive={false}
+                />
+                <div className="flex-1 bg-white/90 rounded-xl p-2 border border-[#E8CBB0]">
+                  <label className="text-[10px] font-bold uppercase text-[#8A6D57]">Buddy Name</label>
+                  <input value={buddyName} onChange={(e) => setBuddyName(e.target.value)} maxLength={20} className="w-full mt-0.5 rounded-lg bg-white border border-[#E8CBB0] px-2.5 py-1 text-sm font-bold outline-none" />
+                </div>
               </div>
-            </div>
+            </KoraBackdrop>
 
             <div>
               <p className="text-xs font-bold text-[#3F2C21] mb-1.5">Tone &amp; Personality</p>
@@ -592,6 +601,13 @@ export default function CompanionChatPage() {
                 {KORA_CHEEK_STYLES.map((ck) => (
                   <button key={ck.id} type="button" onClick={() => setCheekStyleId(ck.id)} className={`px-2.5 py-1 rounded-full text-[10px] font-bold border ${cheekStyleId === ck.id ? 'bg-[#9B5C6E] text-white border-[#9B5C6E]' : 'bg-white text-[#7A543B] border-[#E3D4C5]'}`}>
                     {ck.name} cheeks
+                  </button>
+                ))}
+              </div>
+              <div className="flex gap-1.5 flex-wrap mt-2">
+                {KORA_BACKDROPS.map((bd) => (
+                  <button key={bd.id} type="button" onClick={() => setBackdropId(bd.id)} className={`px-2.5 py-1 rounded-full text-[10px] font-bold border ${backdropId === bd.id ? 'bg-[#4E3B2B] text-white border-[#4E3B2B]' : 'bg-white text-[#7A543B] border-[#E3D4C5]'}`}>
+                    {bd.name}
                   </button>
                 ))}
               </div>
