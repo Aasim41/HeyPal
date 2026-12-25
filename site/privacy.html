@@ -3,30 +3,20 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <meta name="google-site-verification" content="v2hHDcLIHRsA9s7jHESCr4ZSO6bH64F3DUGVV7dKpSs" />
-  <meta name="description" content="Official Privacy Policy for HeyPal — Daily Life Companion, explaining data collection, usage, Google Drive & Calendar API access, Limited Use compliance, security, retention, and deletion." />
   <title>Privacy Policy — HeyPal</title>
   <link rel="icon" href="./icon-512x512.png" type="image/png" />
   <style>
     * { box-sizing: border-box; }
     body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #FAF6F1; color: #2B1D16; }
-    .wrap { max-width: 760px; margin: 0 auto; padding: 40px 20px 64px; }
+    .wrap { max-width: 720px; margin: 0 auto; padding: 40px 20px 64px; }
     .head { display: flex; align-items: center; gap: 12px; margin-bottom: 20px; }
-    .head img { width: 46px; height: 46px; border-radius: 12px; }
-    h1 { margin: 0; font-size: 28px; color: #1A382B; }
-    .sub { margin: 2px 0 0; font-size: 13px; color: #5D7466; }
-    .card { background: #FFFFFF; border: 1px solid #E2D8CE; border-radius: 18px; padding: 20px 22px; margin-top: 14px; font-size: 14px; line-height: 1.7; }
+    .head img { width: 42px; height: 42px; border-radius: 10px; }
+    h1 { margin: 0; font-size: 26px; color: #1A382B; }
+    .sub { margin: 2px 0 0; font-size: 12px; color: #5D7466; }
+    .card { background: #FFFFFF; border: 1px solid #E2D8CE; border-radius: 18px; padding: 18px 20px; margin-top: 14px; font-size: 14px; line-height: 1.65; }
     .highlight { background: #EBF2EC; border-color: #C6DCCB; color: #1A382B; }
-    h2 { margin: 0 0 10px; font-size: 17px; color: #1A382B; }
-    h3 { margin: 14px 0 6px; font-size: 14px; color: #2A6B4F; }
-    ul, ol { margin: 8px 0; padding-left: 22px; }
-    li { margin-bottom: 6px; }
-    table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 13px; }
-    th, td { border: 1px solid #E2D8CE; padding: 9px 10px; text-align: left; vertical-align: top; }
-    th { background: #F4EFE8; color: #1A382B; }
+    h2 { margin: 0 0 8px; font-size: 16px; color: #1A382B; }
     a { color: #2A6B4F; font-weight: 600; text-decoration: none; }
-    code { background: #F4EFE8; padding: 1px 5px; border-radius: 4px; font-size: 12px; }
-    footer { margin-top: 28px; font-size: 12px; color: #6B584A; text-align: center; }
   </style>
 </head>
 <body>
@@ -35,138 +25,28 @@
       <img src="./icon-512x512.png" alt="HeyPal logo" />
       <div>
         <h1>HeyPal Privacy Policy</h1>
-        <p class="sub">Developer: Aasim (HeyPal) &bull; Last Updated: December 25, 2026 &bull; <a href="./index.html">Home</a> &bull; <a href="./terms.html">Terms</a></p>
+        <p class="sub">Last Updated: December 25, 2026 &bull; <a href="./index.html">Home</a> &bull; <a href="./terms.html">Terms</a></p>
       </div>
     </div>
 
     <div class="card highlight">
-      <strong>Summary:</strong> <strong>HeyPal</strong> (<code>com.heypal.app</code>) is a privacy-first, on-device daily life companion. Your personal expenses, health metrics, habits, journal entries, and AI companion memories are stored locally on your device. We do <strong>not</strong> run a central database that collects, sells, rents, or advertises using your personal data. Connecting your Google account is strictly optional.
+      <strong>100% On-Device Privacy:</strong> HeyPal stores all expenses, health stats, habits, focus logs, journal entries, and AI companion memories directly on your device. We do not operate a central database selling, tracking, or storing your personal data.
     </div>
 
     <div class="card">
-      <h2>1. Who We Are &amp; Scope of This Policy</h2>
-      <p>This Privacy Policy applies to the <strong>HeyPal</strong> Android application (package name <code>com.heypal.app</code>) and its companion information site hosted at <code>https://aasim41.github.io/HeyPal/</code>. It explains what data HeyPal accesses, how we use it, whether it is shared, how we protect it, how long it is kept, and how you can delete it.</p>
+      <h2>1. Optional Android Permissions</h2>
+      <p>Notifications, Exact Alarms, Activity Recognition (hardware steps), Usage Access (screen time/sleep estimate), SMS/Notification Listener (UPI bank alerts), Camera (offline QR scanning), Microphone (voice quick-add), and Biometric/PIN lock are processed strictly on-device. Raw SMS, audio, and camera frames are never uploaded.</p>
     </div>
 
     <div class="card">
-      <h2>2. Information Stored Locally on Your Device</h2>
-      <p>When you use HeyPal, the following information is created by you or read locally from your device sensors and stored inside HeyPal's private on-device database (IndexedDB / Android app storage):</p>
-      <ul>
-        <li><strong>Profile &amp; Preferences:</strong> First name, age, gender, daily wake/sleep times, water/step/sleep targets, monthly budget, currency, and buddy customization choices.</li>
-        <li><strong>Expenses &amp; Budget Records:</strong> Transactions, recurring bills, splits, debts, savings goals, and merchant/amount alerts parsed locally from payment apps or entered manually.</li>
-        <li><strong>Health &amp; Wellness Logs:</strong> Water intake, workouts, medicines and refill counts, optional menstrual cycle logs (only if enabled by female users), hardware step counts (<code>TYPE_STEP_COUNTER</code>), passive daily screen-time totals, and sleep estimates.</li>
-        <li><strong>Productivity &amp; Reflection:</strong> Habits, tasks, Day Planner time blocks, focus timer sessions, reminders, mood check-ins, journal entries, and on-device AI companion chat messages and memories.</li>
-      </ul>
-      <p>HeyPal does <strong>not</strong> transmit this local database to any developer-owned server or analytics service.</p>
+      <h2>2. Security &amp; Deletion</h2>
+      <p>Chats and memories support optional AES-256-GCM encryption, and private screens are protected with Android <code>FLAG_SECURE</code> and optional Fingerprint/PIN lock. Clear app storage or uninstall HeyPal anytime to permanently erase all local data.</p>
     </div>
 
     <div class="card">
-      <h2>3. Google Account Data Accessed (OAuth 2.0)</h2>
-      <p>During onboarding, you may optionally choose to connect your Google account. HeyPal connects <strong>directly from your device to Google APIs over HTTPS</strong> — there is no intermediary backend server. HeyPal requests only the minimum scopes needed:</p>
-      <table>
-        <thead>
-          <tr>
-            <th>Google Scope</th>
-            <th>Data Accessed</th>
-            <th>Exact Purpose in HeyPal</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr>
-            <td><code>email</code> &amp; <code>profile</code></td>
-            <td>Your Google email address and basic display name.</td>
-            <td>Display which Google account is connected inside HeyPal.</td>
-          </tr>
-          <tr>
-            <td><code>drive.appdata</code></td>
-            <td>Hidden app-specific folder belonging only to HeyPal inside your Google Drive.</td>
-            <td>Store and restore your full encrypted backup (<code>heypal-backup.json</code>) when you switch phones or reinstall HeyPal.</td>
-          </tr>
-          <tr>
-            <td><code>drive.file</code></td>
-            <td>Only files and the single <strong>HeyPal</strong> folder explicitly created by HeyPal.</td>
-            <td>Save your backup snapshot (<code>heypal-backup-latest.json</code>), important reminders snapshot (<code>heypal-important-reminders.json</code>), and monthly PDF reports you choose to export. HeyPal cannot read, list, or modify any other files in your Google Drive.</td>
-          </tr>
-          <tr>
-            <td><code>calendar.events</code></td>
-            <td>Events in your primary Google Calendar (upcoming 30 days).</td>
-            <td>Perform 2-way synchronization between HeyPal Day Planner blocks, reminders, and your primary Google Calendar. Upcoming important events (such as exams, interviews, meetings, or appointments) are also turned into optional focus-prep reminders inside HeyPal.</td>
-          </tr>
-        </tbody>
-      </table>
-      <h3>Google API Services Limited Use Disclosure</h3>
-      <p>HeyPal&apos;s use and transfer to any other app of information received from Google APIs will adhere to the <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>, including the <strong>Limited Use</strong> requirements. Specifically:</p>
-      <ul>
-        <li>We only use Google user data to provide user-facing backup, restore, PDF export, and calendar synchronization features directly inside HeyPal.</li>
-        <li>We do <strong>not</strong> sell Google user data to anyone.</li>
-        <li>We do <strong>not</strong> use Google user data for serving advertisements, personalized ads, or marketing.</li>
-        <li>We do <strong>not</strong> use Google user data to train generalized AI or machine-learning models.</li>
-        <li>We do <strong>not</strong> allow humans to read your Google user data because it never reaches any developer-controlled server.</li>
-      </ul>
+      <h2>3. Contact</h2>
+      <p>Privacy questions: <strong>aasimbhs41@gmail.com</strong></p>
     </div>
-
-    <div class="card">
-      <h2>4. Optional Android Device Permissions</h2>
-      <p>Every Android permission requested by HeyPal is optional and processed strictly on-device:</p>
-      <ul>
-        <li><strong>Notifications &amp; Exact Alarms:</strong> Trigger local reminders, water nudges, medicine alerts, Day Planner notifications, and nightly summaries.</li>
-        <li><strong>Activity Recognition:</strong> Read your phone&apos;s built-in hardware step counter to display automatic daily steps and estimated calories.</li>
-        <li><strong>Usage Access (optional):</strong> Calculate passive daily screen time and sleep-window estimates locally.</li>
-        <li><strong>Notification Access / SMS (optional):</strong> Parse bank/UPI transaction alerts locally to auto-log expenses. Personal chats, OTPs, and promotional messages are discarded on-device and never uploaded.</li>
-        <li><strong>Camera &amp; Microphone (optional):</strong> Offline UPI QR scanning (via on-device ML Kit) and voice quick-add dictation. No audio or camera frames are uploaded to external servers.</li>
-        <li><strong>Biometric / Device Credential (optional):</strong> Power the optional fingerprint/PIN app lock protecting private journal entries, chats, and finances.</li>
-      </ul>
-    </div>
-
-    <div class="card">
-      <h2>5. Data Sharing &amp; Third Parties</h2>
-      <p>HeyPal does <strong>not</strong> sell, rent, trade, or share your personal data or Google user data with third-party advertisers, data brokers, or analytics companies. The only external network communication initiated by optional Google sync is directly between your Android device and Google&apos;s official APIs (<code>googleapis.com</code>) under your own authenticated OAuth 2.0 session.</p>
-    </div>
-
-    <div class="card">
-      <h2>6. Data Storage, Security &amp; Encryption</h2>
-      <ul>
-        <li><strong>In Transit:</strong> All communication with Google APIs uses encrypted HTTPS (TLS) connections.</li>
-        <li><strong>On Device:</strong> Chat messages and companion memories support optional <strong>AES-256-GCM</strong> encryption using the Web Crypto API.</li>
-        <li><strong>Screen &amp; Backup Protection:</strong> HeyPal enables Android <code>FLAG_SECURE</code> to block recent-apps snapshot leaks, disables unencrypted Android cloud backup (<code>allowBackup=&quot;false&quot;</code>), and offers optional Android <code>BiometricPrompt</code> Fingerprint/PIN lock.</li>
-        <li><strong>No Central Token Database:</strong> OAuth tokens stay strictly on your device and are never transmitted to or stored on any developer server.</li>
-      </ul>
-    </div>
-
-    <div class="card">
-      <h2>7. Data Retention &amp; How to Delete Your Data</h2>
-      <p>We do not hold copies of your data on our servers, so you control retention directly:</p>
-      <ol>
-        <li><strong>Delete Local App Data:</strong> Open Android <em>Settings &rarr; Apps &rarr; HeyPal &rarr; Storage &rarr; Clear Data</em>, or uninstall HeyPal. This permanently erases all local records.</li>
-        <li><strong>Delete Google Drive Backups:</strong> Open Google Drive, delete the <strong>HeyPal</strong> folder, and remove hidden app data via <em>Google Drive Settings &rarr; Manage Apps &rarr; HeyPal &rarr; Options &rarr; Delete hidden app data</em>.</li>
-        <li><strong>Revoke Google Access:</strong> Visit <a href="https://myaccount.google.com/permissions">Google Account Permissions</a> at any time and remove <strong>HeyPal</strong>. HeyPal immediately stops accessing your Drive and Calendar.</li>
-        <li><strong>Request Help:</strong> If you need assistance deleting data or have privacy questions, email <strong>aasimbhs41@gmail.com</strong>. We respond to all privacy inquiries within 7 business days.</li>
-      </ol>
-    </div>
-
-    <div class="card">
-      <h2>8. Children&apos;s Privacy &amp; Teen Safety</h2>
-      <p>HeyPal is not directed to children under 13 and does not knowingly collect personal information from children under 13. For users who enter an age between 13 and 17, HeyPal automatically activates additional on-device safety guardrails in the AI companion, includes zero targeted advertising, and displays real crisis-support helpline information when needed.</p>
-    </div>
-
-    <div class="card">
-      <h2>9. Changes to This Privacy Policy</h2>
-      <p>We may update this Privacy Policy from time to time to reflect new features or Google API compliance requirements. Any updates will be published on this page with an updated &ldquo;Last Updated&rdquo; date above.</p>
-    </div>
-
-    <div class="card">
-      <h2>10. Contact Information</h2>
-      <p>
-        <strong>App Name:</strong> HeyPal (<code>com.heypal.app</code>)<br />
-        <strong>Developer:</strong> Aasim<br />
-        <strong>Email:</strong> <a href="mailto:aasimbhs41@gmail.com">aasimbhs41@gmail.com</a><br />
-        <strong>Website:</strong> <a href="https://aasim41.github.io/HeyPal/">https://aasim41.github.io/HeyPal/</a>
-      </p>
-    </div>
-
-    <footer>
-      &copy; 2026 HeyPal &bull; <a href="./index.html">Home</a> &bull; <a href="./terms.html">Terms of Service</a>
-    </footer>
   </div>
 </body>
 </html>

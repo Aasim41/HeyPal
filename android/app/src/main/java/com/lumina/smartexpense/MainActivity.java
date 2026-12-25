@@ -27,7 +27,6 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(HeyPalNotifPlugin.class);
         registerPlugin(NativeUsageStatsPlugin.class);
         registerPlugin(HeyPalBiometricPlugin.class);
-        registerPlugin(HeyPalGoogleAuthPlugin.class);
         super.onCreate(savedInstanceState);
 
         // Allow video playback without a user gesture (needed for live camera preview)

@@ -27,16 +27,16 @@ export default function TermsPage() {
             <FileText className="w-4 h-4 text-[#2A6B4F]" /> 1. About HeyPal
           </h2>
           <p>
-            HeyPal is an on-device daily life companion for expense tracking, health &amp; habit logging, focus planning, journaling, and optional Google Drive backup &amp; Google Calendar sync.
+            HeyPal is a 100% on-device daily life companion for expense tracking, health &amp; habit logging, focus planning, reminders, and journaling.
           </p>
         </section>
 
         <section className="p-4 rounded-3xl bg-white border border-[#E2D8CE] space-y-2 text-xs text-[#4A3329] leading-relaxed">
           <h2 className="font-bold text-sm text-[#1A382B] flex items-center gap-1.5">
-            <Shield className="w-4 h-4 text-[#1E7585]" /> 2. User Data &amp; Optional Google Connection
+            <Shield className="w-4 h-4 text-[#1E7585]" /> 2. Your Data Ownership
           </h2>
           <p>
-            You own all data stored in HeyPal and in your connected Google Drive and Google Calendar. HeyPal never moves money, initiates payments, or accesses accounts beyond the scopes you explicitly approve during onboarding.
+            You own all data created in HeyPal. It stays exclusively on your device unless you manually export a monthly PDF report. HeyPal never moves money or initiates payments.
           </p>
         </section>
 
