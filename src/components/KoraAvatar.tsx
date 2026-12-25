@@ -191,6 +191,54 @@ export function KoraAvatar({
             <rect x="26" y="21" width="52" height="5" rx="2.5" fill={palette.accent} />
           </g>
         );
+      case 'beanie':
+        return (
+          <g>
+            <path d="M22 28 C22 10, 74 10, 74 28 Z" fill={palette.border} />
+            <rect x="20" y="24" width="56" height="8" rx="4" fill={palette.feature} opacity="0.92" />
+            <circle cx="48" cy="10" r="5" fill={palette.feature} />
+          </g>
+        );
+      case 'shades':
+        return (
+          <g>
+            <rect x="23" y="34" width="21" height="13" rx="4" fill="#1F2429" />
+            <rect x="52" y="34" width="21" height="13" rx="4" fill="#1F2429" />
+            <rect x="44" y="38" width="8" height="3" fill="#1F2429" />
+            <line x1="27" y1="38" x2="32" y2="38" stroke="#FFFFFF" strokeWidth="1.8" strokeLinecap="round" opacity="0.6" />
+            <line x1="56" y1="38" x2="61" y2="38" stroke="#FFFFFF" strokeWidth="1.8" strokeLinecap="round" opacity="0.6" />
+          </g>
+        );
+      case 'bow':
+        return (
+          <g transform="translate(64, 18)">
+            <path d="M0 0 L-10 -6 L-10 6 Z" fill="#C95E73" />
+            <path d="M0 0 L10 -6 L10 6 Z" fill="#C95E73" />
+            <circle cx="0" cy="0" r="3.2" fill="#F2D1D8" />
+          </g>
+        );
+      case 'scarf':
+        return (
+          <g>
+            <rect x="14" y="68" width="68" height="11" rx="5.5" fill="#C95E73" />
+            <rect x="56" y="75" width="12" height="16" rx="4" fill="#A84D64" />
+            <line x1="22" y1="73.5" x2="74" y2="73.5" stroke="#F6E0E5" strokeWidth="1.8" strokeDasharray="5 5" />
+          </g>
+        );
+      case 'bandana':
+        return (
+          <g>
+            <rect x="12" y="23" width="72" height="8" rx="4" fill="#E89B4C" />
+            <path d="M78 26 L90 21 L86 30 Z" fill="#C87E32" />
+            <circle cx="48" cy="27" r="3" fill="#FAF6F1" />
+          </g>
+        );
+      case 'star_pin':
+        return (
+          <g transform="translate(72, 24)">
+            <path d="M0 -9 L2.6 -2.6 L9 0 L2.6 2.6 L0 9 L-2.6 2.6 L-9 0 L-2.6 -2.6 Z" fill="#E89B4C" stroke="#FAF6F1" strokeWidth="1.5" />
+          </g>
+        );
       default:
         return null;
     }
@@ -245,17 +293,47 @@ export function KoraAvatar({
             fill="none"
           />
         )}
-        <rect
-          x={auraId === 'double' ? '11' : '8'}
-          y={auraId === 'double' ? '11' : '8'}
-          width={auraId === 'double' ? '74' : '80'}
-          height={auraId === 'double' ? '74' : '80'}
-          rx={auraId === 'minimal' ? '26' : '22'}
-          fill={palette.fill}
-          stroke={auraId === 'minimal' ? 'none' : palette.border}
-          strokeWidth="2.5"
-          strokeDasharray={strokeDash}
-        />
+        {auraId === 'offset' && (
+          <rect
+            x="13"
+            y="13"
+            width="78"
+            height="78"
+            rx="22"
+            fill={palette.border}
+            opacity="0.28"
+          />
+        )}
+        {auraId === 'circle' ? (
+          <circle
+            cx="48"
+            cy="48"
+            r="40"
+            fill={palette.fill}
+            stroke={palette.border}
+            strokeWidth="2.5"
+          />
+        ) : auraId === 'hex' ? (
+          <polygon
+            points="48,6 84,26 84,70 48,90 12,70 12,26"
+            fill={palette.fill}
+            stroke={palette.border}
+            strokeWidth="2.5"
+            strokeLinejoin="round"
+          />
+        ) : (
+          <rect
+            x={auraId === 'double' ? '11' : auraId === 'offset' ? '6' : '8'}
+            y={auraId === 'double' ? '11' : auraId === 'offset' ? '6' : '8'}
+            width={auraId === 'double' ? '74' : '80'}
+            height={auraId === 'double' ? '74' : '80'}
+            rx={auraId === 'pebble' ? '34' : auraId === 'minimal' ? '26' : '22'}
+            fill={palette.fill}
+            stroke={auraId === 'minimal' ? 'none' : palette.border}
+            strokeWidth="2.5"
+            strokeDasharray={strokeDash}
+          />
+        )}
 
         {/* Eyes */}
         {eyesClosed ? (

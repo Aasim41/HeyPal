@@ -456,8 +456,24 @@ export default function PlayPage() {
         {/* Style / Wardrobe */}
         {view === 'wardrobe' && (
           <div className="space-y-4" data-gsap="card">
-            <div className="bg-white border border-[#E2D8CE] rounded-3xl p-5 flex justify-center">
-              <KoraAvatar mood={mood} paletteId={profile?.palette} auraId={profile?.aura} accessoryId={profile?.accessory} size={132} />
+            <div className="bg-white border border-[#E2D8CE] rounded-3xl p-5 flex flex-col items-center gap-3.5">
+              <KoraAvatar mood={mood} paletteId={profile?.palette} auraId={profile?.aura} accessoryId={profile?.accessory} size={136} />
+              <div className="flex gap-1.5 flex-wrap justify-center">
+                {(['happy', 'excited', 'calm', 'focused', 'sleepy'] as KoraMoodState[]).map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => setMood(m)}
+                    className={`px-2.5 py-1 rounded-full text-[10px] font-bold capitalize border ${
+                      mood === m
+                        ? 'bg-[#2A6B4F] border-[#2A6B4F] text-white'
+                        : 'bg-[#FAF6F1] border-[#E2D8CE] text-[#6B4D38]'
+                    }`}
+                  >
+                    {m}
+                  </button>
+                ))}
+              </div>
             </div>
 
             <div className="space-y-2">
