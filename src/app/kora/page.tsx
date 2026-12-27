@@ -35,6 +35,8 @@ import { KoraBackdrop } from '@/components/KoraBackdrop';
 import { CloseTheDayCard } from '@/components/CloseTheDayCard';
 import { BuddyFixCard } from '@/components/BuddyFixCard';
 import { HomeQuickDock } from '@/components/kora/HomeQuickDock';
+import { HomePlannerCard } from '@/components/kora/HomePlannerCard';
+import { BuddyCareSheet } from '@/components/kora/BuddyCareSheet';
 import { CircularProgress } from '@/components/CircularProgress';
 import { DynamicSkyBanner, getDayPhase, PHASE_THEMES } from '@/components/DynamicSkyBanner';
 import { useKoraGsapEntrance } from '@/components/KoraGsapMotion';
@@ -61,14 +63,21 @@ import {
   type DBHealthLog,
   type DBKoraProfile,
   type DBTask,
+  type DBTimeBlock,
   type KoraMoodState,
 } from '@/lib/db';
 import { getProactiveFollowUp } from '@/lib/koraCompanionEngine';
 import { computeAdaptiveSnapshot } from '@/lib/adaptiveEngine';
-import { scheduleTaskNotifications } from '@/lib/koraNotifications';
+import { getMoodAdaptation } from '@/lib/moodAdapt';
+import {
+  getPatAvailability,
+  getTodaySnackMeta,
+  isCareTrioComplete,
+  loadBuddyCare,
+  saveBuddyCare,
+  type BuddyCareState,
+} from '@/lib/buddyCare';
 import { emitDataUpdated, subscribeDataUpdated } from '@/lib/dataEvents';
-import { executeVoiceQuickAdd } from '@/lib/voiceQuickAdd';
-import { VoiceMicButton } from '@/components/VoiceMicButton';
 import { appNavigate } from '@/lib/utils';
 import toast from 'react-hot-toast';
 
@@ -116,20 +125,22 @@ export default function KoraHomePage() {
   const [health, setHealth] = useState<DBHealthLog | null>(null);
   const [money, setMoney] = useState<MoneySnapshot | null>(null);
   const [openTasks, setOpenTasks] = useState<DBTask[]>([]);
+  const [todayEvents, setTodayEvents] = useState<DBTimeBlock[]>([]);
   const [doneTasksCount, setDoneTasksCount] = useState(0);
   const [totalTasksCount, setTotalTasksCount] = useState(0);
   const [habits, setHabits] = useState<DBHabit[]>([]);
   const [todayFocusMin, setTodayFocusMin] = useState(0);
   const [slotMoods, setSlotMoods] = useState<Partial<Record<MoodSlot, number>>>({});
+  const [latestMoodScore, setLatestMoodScore] = useState<number | null>(null);
   const [mood, setMood] = useState<KoraMoodState>('happy');
   const [tapLine, setTapLine] = useState<string | null>(null);
   const [proactiveLine, setProactiveLine] = useState<string | null>(null);
   const [adaptiveHint, setAdaptiveHint] = useState<string | null>(null);
   const [recapOpen, setRecapOpen] = useState(false);
+  const [careOpen, setCareOpen] = useState(false);
+  const [care, setCare] = useState<BuddyCareState>(() => loadBuddyCare());
   const [quickJournal, setQuickJournal] = useState('');
   const [savingJournal, setSavingJournal] = useState(false);
-  const [newTaskTitle, setNewTaskTitle] = useState('');
-  const [newTaskTime, setNewTaskTime] = useState('');
   const [todayWorkoutCals, setTodayWorkoutCals] = useState(0);
   const [petBurst, setPetBurst] = useState(0);
 
@@ -148,7 +159,7 @@ export default function KoraHomePage() {
       return;
     }
     const today = todayISO();
-    const [h, m, allTasks, allHabits, focusList, todayMoods, todayWorkouts] = await Promise.all([
+    const [h, m, allTasks, allHabits, focusList, todayMoods, todayWorkouts, todayBlocks] = await Promise.all([
       getTodayHealthLog(),
       getMoneySnapshot(),
       db.tasks.toArray().catch(() => []),
@@ -156,8 +167,11 @@ export default function KoraHomePage() {
       db.focusSessions.toArray().catch(() => []),
       db.moodEntries.where('date').equals(today).toArray().catch(() => []),
       db.workouts.where('date').equals(today).toArray().catch(() => []),
+      db.timeBlocks.where('date').equals(today).toArray().catch(() => []),
     ]);
     setTodayWorkoutCals(todayWorkouts.reduce((s, w) => s + (w.caloriesEst || 0), 0));
+    setTodayEvents(todayBlocks);
+    setCare(loadBuddyCare());
 
     const open = allTasks.filter((t) => !t.completed);
     const done = allTasks.length - open.length;
@@ -169,6 +183,9 @@ export default function KoraHomePage() {
     for (const entry of todayMoods) {
       bySlot[getMoodSlot(new Date(entry.created_at).getHours())] = entry.score;
     }
+    const latestEntry = [...todayMoods].sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
+    const scoreNow = latestEntry ? latestEntry.score : null;
+    setLatestMoodScore(scoreNow);
 
     setProfile(p);
     setHealth(h);
@@ -186,6 +203,7 @@ export default function KoraHomePage() {
     const hr = new Date().getHours();
     const sleepHr = parseInt((p.sleepTime || '23:00').split(':')[0], 10) || 23;
     if (hr >= sleepHr || hr < 5) setMood('sleepy');
+    else if (scoreNow !== null) setMood(getMoodAdaptation(scoreNow).companionMood);
     else if (open.length === 0 && h.waterMl >= (p.waterGoalMl || 2500)) setMood('proud');
     else setMood('happy');
   }, []);
@@ -198,6 +216,22 @@ export default function KoraHomePage() {
   }, [loadAll]);
 
   const handleCompanionTap = async () => {
+    const curCare = loadBuddyCare();
+    const avail = getPatAvailability(curCare);
+    if (avail.remaining === 0) {
+      setCare(curCare);
+      setCareOpen(true);
+      toast(`Buddy is resting — refills in ${avail.cooldownLabel}`);
+      return;
+    }
+
+    const nextCare: BuddyCareState = {
+      ...curCare,
+      patTimestamps: [...curCare.patTimestamps, Date.now()],
+    };
+    saveBuddyCare(nextCare);
+    setCare(nextCare);
+
     setPetBurst((n) => n + 1);
     const first = (profile?.userName || '').split(' ')[0] || 'friend';
     const replies = [
@@ -206,41 +240,71 @@ export default function KoraHomePage() {
       `Bond is climbing — keep showing up for yourself.`,
       `Proud of you today. One calm tap at a time.`,
     ];
-    setTapLine(replies[Math.floor(Math.random() * replies.length)]);
+    setTapLine(replies[nextCare.patTimestamps.length % replies.length]);
     setMood('excited');
     try {
-      const res = await awardXp(3, 2, { totalPetCount: (profile?.totalPetCount || 0) + 1 });
+      const res = await awardXp(5, 3, { totalPetCount: (profile?.totalPetCount || 0) + 1 });
       setProfile(res.profile);
-      toast.success(res.leveledUp ? `Level ${res.profile.level} reached!` : '+3 XP • Bond +2');
+      const left = avail.remaining - 1;
+      toast.success(
+        res.leveledUp
+          ? `Level ${res.profile.level} reached!`
+          : `+5 XP • Bond +3 (${left} pat${left === 1 ? '' : 's'} left)`
+      );
     } catch {}
-    window.setTimeout(() => setMood('happy'), 1800);
+    window.setTimeout(() => setMood(getMoodAdaptation(latestMoodScore).companionMood), 1800);
   };
 
-  const handleAddHomeTask = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const clean = newTaskTitle.trim();
-    if (!clean) return;
-    await db.tasks.put({
+  const handleGiveSnack = async () => {
+    const cur = loadBuddyCare();
+    if (cur.snackGiven) return;
+    const snack = getTodaySnackMeta();
+    const next: BuddyCareState = { ...cur, snackGiven: true, lastSnackLabel: snack.label };
+    saveBuddyCare(next);
+    setCare(next);
+    setPetBurst((n) => n + 1);
+    setTapLine(snack.reaction);
+    setMood('proud');
+    const res = await awardXp(12, 4);
+    setProfile(res.profile);
+    toast.success(`${snack.label} given • +12 XP`);
+  };
+
+  const handleShareWin = async (text: string) => {
+    await db.journalEntries.put({
       id: generateId(),
-      title: clean,
-      priority: 'medium',
-      category: 'personal',
-      dueDate: todayISO(),
-      dueTime: newTaskTime || undefined,
-      leadMinutes: newTaskTime ? 10 : undefined,
-      completed: false,
+      title: 'Small Win Shared with Buddy',
+      content: text,
+      gratitude: text,
+      prompt: 'Daily Buddy Care Trio',
+      moodScore: latestMoodScore || 4,
+      date: todayISO(),
       created_at: nowISO(),
     });
-    if (newTaskTime) {
-      await scheduleTaskNotifications();
-      toast.success(`Task scheduled for ${newTaskTime} (alert 10m before)`);
-    } else {
-      toast.success('Task added');
-    }
-    setNewTaskTitle('');
-    setNewTaskTime('');
-    emitDataUpdated('tasks');
-    loadAll();
+    const cur = loadBuddyCare();
+    const next: BuddyCareState = { ...cur, winShared: true };
+    saveBuddyCare(next);
+    setCare(next);
+    setPetBurst((n) => n + 1);
+    setTapLine('Love that win — saved to your Journal!');
+    setMood('proud');
+    const res = await awardXp(18, 6);
+    setProfile(res.profile);
+    emitDataUpdated('journal');
+    toast.success('Win saved • +18 XP');
+  };
+
+  const handleClaimCareBonus = async () => {
+    const cur = loadBuddyCare();
+    if (!isCareTrioComplete(cur) || cur.bonusClaimed) return;
+    const next: BuddyCareState = { ...cur, bonusClaimed: true };
+    saveBuddyCare(next);
+    setCare(next);
+    setPetBurst((n) => n + 1);
+    setMood('excited');
+    const res = await awardXp(40, 10);
+    setProfile(res.profile);
+    toast.success('Daily Care Bonus claimed! +40 XP');
   };
 
   const handleQuickMood = async (score: number, label: string, nextMood: KoraMoodState) => {
@@ -256,9 +320,11 @@ export default function KoraHomePage() {
     const res = await awardXp(8, 2, { totalCheckIns: (profile?.totalCheckIns || 0) + 1 });
     setProfile(res.profile);
     setSlotMoods((prev) => ({ ...prev, [currentSlot]: score }));
-    setMood(nextMood);
-    setTapLine(score >= 4 ? `Glad your ${currentSlot} is going well.` : `Take this ${currentSlot} gently — one small win is enough.`);
-    toast.success(`${currentSlot[0].toUpperCase() + currentSlot.slice(1)} mood: ${label}`);
+    setLatestMoodScore(score);
+    const adapt = getMoodAdaptation(score);
+    setMood(adapt.companionMood);
+    setTapLine(adapt.homeLine);
+    toast.success(`${adapt.label}: ${label}`);
   };
 
   const handleQuickWater = async (e?: React.MouseEvent) => {
@@ -359,11 +425,13 @@ export default function KoraHomePage() {
   else if (goals.includes('focus') && openTasks.length > 0) companionMsg = `Next up: "${openTasks[0].title}".`;
   else if (femaleCycle) companionMsg = `${femaleCycle.phase} phase (Day ${femaleCycle.dayOfCycle}): ${femaleCycle.tip}`;
 
-  const lastSlotScore = slotMoods[currentSlot] || slotMoods.afternoon || slotMoods.morning || slotMoods.evening;
+  const lastSlotScore = latestMoodScore || slotMoods[currentSlot] || slotMoods.afternoon || slotMoods.morning || slotMoods.evening;
   const moodLabel = lastSlotScore ? (lastSlotScore >= 5 ? 'Great' : lastSlotScore === 4 ? 'Good' : lastSlotScore === 3 ? 'Okay' : 'Low') : 'Log';
+  const moodAdapt = getMoodAdaptation(lastSlotScore);
+  const patAvail = getPatAvailability(care);
 
   return (
-    <div ref={scopeRef} className="min-h-screen bg-[#FAF6F1] text-[#3F2C21] pb-28">
+    <div ref={scopeRef} className="min-h-screen text-[#3F2C21] pb-28 transition-colors duration-500" style={{ backgroundColor: moodAdapt.pageBg }}>
       {/* Slim Top Brand Bar */}
       <header className="px-5 pt-5 pb-3 flex items-center justify-between safe-pt" data-gsap="hero">
         <div className="flex items-center gap-2">
@@ -385,7 +453,7 @@ export default function KoraHomePage() {
       <main className="px-4 space-y-3.5">
         {/* DYNAMIC TIME-OF-DAY SKY HERO BANNER */}
         <div data-gsap="card">
-          <DynamicSkyBanner phase={phase}>
+          <DynamicSkyBanner phase={phase} skyOverride={moodAdapt.skyTint}>
             <div className="space-y-3.5">
               {/* Row 1: Greeting + Daily Completion Ring */}
               <div className="flex items-start justify-between gap-3">
@@ -506,11 +574,11 @@ export default function KoraHomePage() {
                       </button>
                       <button
                         type="button"
-                        onClick={handleCompanionTap}
+                        onClick={() => setCareOpen(true)}
                         className="py-1.5 rounded-xl border text-[11px] font-bold flex items-center justify-center gap-1 active:scale-[0.97]"
                         style={{ backgroundColor: theme.cardBg, borderColor: theme.cardBorder, color: theme.text }}
                       >
-                        <Heart className="w-3 h-3" /> Pet
+                        <Heart className="w-3 h-3" /> {patAvail.remaining > 0 ? `Care ${patAvail.remaining}/${patAvail.max}` : patAvail.cooldownLabel}
                       </button>
                       <button
                         type="button"
@@ -683,81 +751,46 @@ export default function KoraHomePage() {
           )}
         </section>
 
-        {/* UP NEXT TASKS (Max 3, clean & calm) */}
-        <section data-gsap="card" className="bg-white border border-[#E5D8C9] rounded-3xl p-4 space-y-2.5">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="text-xs font-bold text-[#3F2C21] flex items-center gap-1.5">
-              <CheckSquare className="w-3.5 h-3.5 text-[#3B628A]" />
-              Up Next
-            </h2>
-            <div className="flex items-center gap-2">
-              <VoiceMicButton
-                accentColor="#3B628A"
-                className="!w-7 !h-7"
-                onFinalText={async (text) => {
-                  const res = await executeVoiceQuickAdd(text);
-                  toast.success(res.message);
-                  loadAll();
-                }}
-              />
+        {/* MOOD-ADAPTIVE COMPANION BAR (Shifts features based on latest logged mood) */}
+        {lastSlotScore && (
+          <section
+            data-gsap="card"
+            className="rounded-2xl border px-3.5 py-2.5 flex items-center justify-between gap-2.5"
+            style={{ backgroundColor: moodAdapt.softBg, borderColor: moodAdapt.softBorder }}
+          >
+            <div className="min-w-0">
+              <p className="text-[10px] font-bold uppercase tracking-wide" style={{ color: moodAdapt.accent }}>
+                {moodAdapt.label}
+              </p>
+              <p className="text-[11px] text-[#3F2C21] leading-snug truncate">{moodAdapt.homeLine}</p>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
-                onClick={() => appNavigate('/life/tasks/')}
-                className="text-[11px] font-bold text-[#3B628A] flex items-center gap-0.5"
+                onClick={() => appNavigate(moodAdapt.primaryAction.href)}
+                className="px-2.5 py-1.5 rounded-xl text-white text-[10px] font-bold active:scale-95"
+                style={{ backgroundColor: moodAdapt.accent }}
               >
-                {openTasks.length > 0 ? 'All tasks' : 'Add task'} <ChevronRight className="w-3.5 h-3.5" />
+                {moodAdapt.primaryAction.label}
+              </button>
+              <button
+                type="button"
+                onClick={() => appNavigate(moodAdapt.secondaryAction.href)}
+                className="px-2.5 py-1.5 rounded-xl bg-white border text-[10px] font-bold active:scale-95"
+                style={{ borderColor: moodAdapt.softBorder, color: moodAdapt.accent }}
+              >
+                {moodAdapt.secondaryAction.label}
               </button>
             </div>
-          </div>
-          <form onSubmit={handleAddHomeTask} className="flex gap-1.5 items-center">
-            <input
-              value={newTaskTitle}
-              onChange={(e) => setNewTaskTitle(e.target.value)}
-              placeholder="Add task (optional alert time)"
-              className="flex-1 min-w-0 rounded-xl bg-[#F8F5F1] border border-[#E5D8C9] px-3 py-2 text-xs text-[#3F2C21] outline-none"
-            />
-            <input
-              type="time"
-              value={newTaskTime}
-              onChange={(e) => setNewTaskTime(e.target.value)}
-              className="w-[82px] shrink-0 rounded-xl bg-[#F8F5F1] border border-[#E5D8C9] px-1.5 py-2 text-[10px] font-bold text-[#3F2C21] outline-none"
-              aria-label="Task reminder time"
-            />
-            <button
-              type="submit"
-              className="p-2 rounded-xl bg-[#3B628A] text-white shrink-0 active:scale-95"
-              aria-label="Add task"
-            >
-              <Plus className="w-4 h-4" />
-            </button>
-          </form>
-          {openTasks.length === 0 ? (
-            <p className="text-xs text-[#8A6D57]">
-              Your task list is clear. Add a priority or start a {profile.defaultFocusMin || 25}-minute focus session.
-            </p>
-          ) : (
-            <div className="space-y-1.5">
-              {openTasks.slice(0, 3).map((t) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  onClick={async () => {
-                    await db.tasks.update(t.id, { completed: true });
-                    await awardXp(10, 2);
-                    await scheduleTaskNotifications();
-                    emitDataUpdated('tasks');
-                    toast.success(`Done: ${t.title}`);
-                    loadAll();
-                  }}
-                  className="w-full flex items-center gap-2.5 px-3 py-2 rounded-2xl bg-[#F8F5F1] border border-[#EDE3D8] text-left active:scale-[0.99]"
-                >
-                  <span className="w-4 h-4 rounded-full border-2 border-[#3B628A] shrink-0" />
-                  <span className="text-xs font-semibold text-[#3F2C21] truncate flex-1">{t.title}</span>
-                </button>
-              ))}
-            </div>
-          )}
-        </section>
+          </section>
+        )}
+
+        {/* TODAY'S SCHEDULED DAY PLANNER EVENTS + ADD EVENT (replaces Add Task card) */}
+        <HomePlannerCard
+          events={todayEvents}
+          accentColor={moodAdapt.accent}
+          onChanged={loadAll}
+        />
 
         {/* QUICK DAILY JOURNAL INLINE CARD */}
         <section data-gsap="card" className="bg-white border border-[#DCD2EB] rounded-3xl p-4 space-y-2.5">
@@ -897,6 +930,20 @@ export default function KoraHomePage() {
             </div>
           </div>
         </div>
+      )}
+
+      {/* BUDDY DAILY CARE & ENERGY SHEET */}
+      {careOpen && (
+        <BuddyCareSheet
+          profile={profile}
+          mood={mood}
+          care={care}
+          onClose={() => setCareOpen(false)}
+          onPat={handleCompanionTap}
+          onGiveSnack={handleGiveSnack}
+          onShareWin={handleShareWin}
+          onClaimBonus={handleClaimCareBonus}
+        />
       )}
 
       <BottomNav />

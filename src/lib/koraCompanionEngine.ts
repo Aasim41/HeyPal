@@ -372,7 +372,15 @@ export async function generateCompanionReply(
   recentHistory: Array<{ role: string; content: string }> = []
 ): Promise<CompanionReplyResult> {
   const companionName = profile.companionName?.trim() || 'HeyPal';
-  const tone: CompanionTone = profile.companionTone || 'warm';
+  let tone: CompanionTone = profile.companionTone || 'warm';
+  try {
+    const todayMoods = await db.moodEntries.where('date').equals(todayISO()).toArray();
+    if (todayMoods.length > 0) {
+      const latest = todayMoods.sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
+      if (latest.score <= 2) tone = 'calm';
+      else if (latest.score >= 5 && tone !== 'direct') tone = 'playful';
+    }
+  } catch {}
   const age = profile.age;
   const firstName = profile.userName?.split(' ')[0] || 'there';
 

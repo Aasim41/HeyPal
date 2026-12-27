@@ -14,6 +14,9 @@ import {
 import { detectRecurringExpenses } from '../recurringDetector';
 import { getHabitColor, suggestHabitReminderTime } from '../adaptiveEngine';
 import { detectCrisis, isMinorUser } from '../koraSafety';
+import { computeCelestialPosition } from '@/components/DynamicSkyBanner';
+import { getAffinityTier, getPatAvailability, isCareTrioComplete } from '../buddyCare';
+import { getMoodAdaptation } from '../moodAdapt';
 import type { DBHabit, DBTransaction } from '../db';
 
 describe('Health & Unit Calculations (koraStore)', () => {
@@ -161,5 +164,47 @@ describe('Companion Safety Guardrails (koraSafety)', () => {
   it('flags explicit crisis text and ignores normal stress', () => {
     expect(detectCrisis('I want to kill myself', 20)).toBe(true);
     expect(detectCrisis('feeling tired after studying for my exam', 20)).toBe(false);
+  });
+});
+
+describe('Sky Arc, Buddy Care & Mood Adaptation', () => {
+  it('moves sun left->zenith->right during day and moon during night', () => {
+    const dawn = computeCelestialPosition(6 * 60);
+    const noon = computeCelestialPosition(12 * 60 + 15);
+    const dusk = computeCelestialPosition(18 * 60 + 29);
+    const midnight = computeCelestialPosition(0);
+
+    expect(dawn.isSun).toBe(true);
+    expect(noon.isSun).toBe(true);
+    expect(dusk.isSun).toBe(true);
+    expect(dawn.cx).toBeLessThan(noon.cx);
+    expect(noon.cx).toBeLessThan(dusk.cx);
+    expect(noon.cy).toBeLessThan(dawn.cy);
+    expect(midnight.isSun).toBe(false);
+    expect(midnight.cy).toBeLessThan(60);
+  });
+
+  it('limits pats to 3 per 2-hour window and detects care trio completion', () => {
+    const now = 1_700_000_000_000;
+    const state = {
+      date: '2026-12-27',
+      patTimestamps: [now - 10_000, now - 5_000, now - 1_000],
+      snackGiven: true,
+      winShared: true,
+      bonusClaimed: false,
+    };
+    const avail = getPatAvailability(state, now);
+    expect(avail.remaining).toBe(0);
+    expect(avail.cooldownLabel.length).toBeGreaterThan(0);
+    expect(isCareTrioComplete(state)).toBe(true);
+    expect(getAffinityTier(92)).toBe('Soul Buddy');
+  });
+
+  it('adapts app mode and buddy mood to logged mood score', () => {
+    expect(getMoodAdaptation(5).mode).toBe('momentum');
+    expect(getMoodAdaptation(5).companionMood).toBe('excited');
+    expect(getMoodAdaptation(2).mode).toBe('gentle');
+    expect(getMoodAdaptation(2).companionMood).toBe('calm');
+    expect(getMoodAdaptation(2).primaryAction.href).toBe('/life/mind/');
   });
 });
