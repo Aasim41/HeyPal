@@ -7,6 +7,7 @@ import { LocalNotifications } from '@capacitor/local-notifications';
 import { autoRecordTodaySleep, ensureKoraProfile } from '@/lib/koraStore';
 import {
   checkDueWebReminders,
+  clearNativeLaunchUrl,
   drainSilentNotificationActions,
   ensureKoraNotificationChannel,
   getKoraNotificationPermissionState,
@@ -18,17 +19,33 @@ import {
 import { syncPhoneStepsToHealthLog } from '@/lib/nativeStepCounter';
 import { syncScreenTimeAndSleep } from '@/lib/nativeScreenTime';
 import { syncKoraWidgetSnapshot } from '@/lib/koraWidgetBridge';
-import { appNavigate } from '@/lib/utils';
+import { subscribeDataUpdated } from '@/lib/dataEvents';
+import { appNavigate, normalizeRoute } from '@/lib/utils';
 import toast from 'react-hot-toast';
 
 const SHORTCUT_ROUTES = ['/life/focus/', '/life/health/', '/life/reminders/', '/life/mind/', '/life/notes/', '/life/review/', '/play/', '/chat/', '/money/', '/life/tasks/', '/life/planner/'];
+const CONSUMED_LAUNCH_KEY = 'heypal_consumed_launch_url';
 
-function routeFromDeepLink(url?: string | null): void {
+function routeFromDeepLink(url?: string | null, isLaunchUrl = false): void {
   if (!url) return;
   try {
+    // Always clear Android's cached launch Intent so Back / tab switches NEVER loop back here!
+    if (Capacitor.isNativePlatform()) {
+      clearNativeLaunchUrl().catch(() => {});
+    }
+    if (isLaunchUrl) {
+      const prev = sessionStorage.getItem(CONSUMED_LAUNCH_KEY);
+      if (prev === url) return;
+      sessionStorage.setItem(CONSUMED_LAUNCH_KEY, url);
+    }
     const parsed = new URL(url);
     const matched = SHORTCUT_ROUTES.find((r) => parsed.pathname.startsWith(r.replace(/\/$/, '')));
-    if (matched) appNavigate(matched);
+    if (matched) {
+      const cur = normalizeRoute(window.location.pathname);
+      if (normalizeRoute(matched) !== cur) {
+        appNavigate(matched);
+      }
+    }
   } catch {}
 }
 
@@ -103,10 +120,14 @@ export function KoraNotificationBootstrap() {
     let actionSub: any = null;
     let urlSub: any = null;
     if (Capacitor.isNativePlatform()) {
-      CapApp.getLaunchUrl().then((res) => routeFromDeepLink(res?.url)).catch(() => {});
+      CapApp.getLaunchUrl()
+        .then((res) => {
+          if (res?.url) routeFromDeepLink(res.url, true);
+        })
+        .catch(() => {});
 
       CapApp.addListener('appUrlOpen', ({ url }) => {
-        routeFromDeepLink(url);
+        routeFromDeepLink(url, false);
       }).then((sub) => {
         urlSub = sub;
       }).catch(() => {});
@@ -125,6 +146,21 @@ export function KoraNotificationBootstrap() {
       }).catch(() => {});
     }
 
+    // Quietly reschedule/suppress alerts whenever user logs water, mood, tasks, habits, meds, bills, or reminders
+    let rescheduleTimer: number | null = null;
+    const unsubData = subscribeDataUpdated(() => {
+      if (!Capacitor.isNativePlatform() || !alive) return;
+      if (rescheduleTimer) window.clearTimeout(rescheduleTimer);
+      rescheduleTimer = window.setTimeout(async () => {
+        try {
+          const p = await ensureKoraProfile();
+          if (p.onboardingCompleted && alive) {
+            await rescheduleAllKoraNotifications(p);
+          }
+        } catch {}
+      }, 650);
+    });
+
     const ticker = window.setInterval(async () => {
       if (Capacitor.isNativePlatform() || !alive) return;
       const due = await checkDueWebReminders(firedRef.current);
@@ -136,6 +172,8 @@ export function KoraNotificationBootstrap() {
     return () => {
       alive = false;
       window.clearInterval(ticker);
+      if (rescheduleTimer) window.clearTimeout(rescheduleTimer);
+      unsubData();
       if (appStateSub?.remove) appStateSub.remove().catch(() => {});
       if (actionSub?.remove) actionSub.remove().catch(() => {});
       if (urlSub?.remove) urlSub.remove().catch(() => {});

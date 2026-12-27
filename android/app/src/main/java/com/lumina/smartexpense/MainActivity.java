@@ -1,5 +1,6 @@
 package com.lumina.smartexpense;
 
+import android.content.Intent;
 import android.os.Bundle;
 import android.view.WindowManager;
 import android.Manifest;
@@ -36,5 +37,11 @@ public class MainActivity extends BridgeActivity {
 
         // Remove legacy Lumina background notification worker so only HeyPal's own alarms & check-ins fire
         WorkManager.getInstance(this).cancelUniqueWork("LuminaEngagementWorker");
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
     }
 }

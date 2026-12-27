@@ -72,7 +72,7 @@ export function GlobalBackHandler() {
             CapApp.exitApp();
           } else {
             lastBackPressTime.current = now;
-            toast('Press back again to exit Kora', {
+            toast('Press back again to exit HeyPal', {
               duration: 2000,
               id: 'lumina_exit_toast',
             });

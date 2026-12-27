@@ -92,6 +92,23 @@ public class HeyPalNotifPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void clearLaunchUrl(PluginCall call) {
+        try {
+            if (getActivity() != null) {
+                getActivity().runOnUiThread(() -> {
+                    Intent cur = getActivity().getIntent();
+                    if (cur != null) {
+                        cur.setData(null);
+                        cur.setAction(Intent.ACTION_MAIN);
+                        getActivity().setIntent(cur);
+                    }
+                });
+            }
+        } catch (Exception ignored) {}
+        call.resolve();
+    }
+
+    @PluginMethod
     public void isIgnoringBatteryOptimizations(PluginCall call) {
         boolean ignoring = true;
         try {

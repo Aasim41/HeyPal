@@ -57,11 +57,32 @@ interface HeyPalNotifPluginInterface {
   cancelSilent(opts: { ids: number[] }): Promise<void>;
   drainPendingActions(): Promise<{ actions: Array<{ actionId: string; extra?: Record<string, any>; ts?: number }> }>;
   refreshWidgets(): Promise<void>;
+  clearLaunchUrl(): Promise<void>;
   isIgnoringBatteryOptimizations(): Promise<{ ignoring: boolean }>;
   openBatteryOptimizationSettings(): Promise<void>;
 }
 
 const HeyPalNotif = registerPlugin<HeyPalNotifPluginInterface>('HeyPalNotif');
+
+export async function clearNativeLaunchUrl(): Promise<void> {
+  if (!Capacitor.isNativePlatform()) return;
+  try {
+    await HeyPalNotif.clearLaunchUrl();
+  } catch {}
+}
+
+function getTomorrowAtMs(hour: number, minute: number): number {
+  const d = new Date();
+  d.setDate(d.getDate() + 1);
+  d.setHours(hour, minute, 0, 0);
+  return d.getTime();
+}
+
+function slotFromHour(hour: number): 'morning' | 'afternoon' | 'evening' {
+  if (hour < 12) return 'morning';
+  if (hour < 18) return 'afternoon';
+  return 'evening';
+}
 
 export async function checkBatteryOptimizationIgnored(): Promise<boolean> {
   if (!Capacitor.isNativePlatform()) return true;
@@ -636,21 +657,33 @@ export async function scheduleStaggeredDailyFlow(profile: DBKoraProfile): Promis
     if (state === 'granted') {
       try {
         await ensureKoraNotificationChannel();
+        // Cancel stale/unused staggered slots first so suppressed slots never remain armed
+        await HeyPalNotif.cancelSilent({
+          ids: Array.from({ length: 20 }, (_, i) => STAGGERED_BASE_ID + i),
+        }).catch(() => {});
         await HeyPalNotif.scheduleSilent({
           notifications: active.map((slot, idx) => {
             const { hour, minute } = slot.kind === 'summary' ? summaryTime : fromMinutes(wakeMin + slot.offsetMin);
             const tod = timeOfDayLabel(hour);
             let title = '';
             let body = '';
+            let skipToday = false;
+
+            const waterGoalReached = (healthLog?.waterMl || 0) >= (profile.waterGoalMl || 2500);
+            const loggedMoodSlots = new Set(
+              todayMoods.map((m) => slotFromHour(new Date(m.created_at).getHours()))
+            );
 
             if (slot.kind === 'water') {
               title = `${tod} water check, ${firstName}`;
               body = isRestDay
                 ? `Rest day — sip at your own pace toward ${waterGoalText}.`
                 : `Tap below to log water toward ${waterGoalText}.`;
+              if (waterGoalReached) skipToday = true;
             } else if (slot.kind === 'mood') {
               title = `${tod} mood check`;
               body = `How is your ${tod.toLowerCase()} going, ${firstName}?`;
+              if (loggedMoodSlots.has(slotFromHour(hour))) skipToday = true;
             } else if (slot.kind === 'level') {
               title = `Level ${lvl.level} • ${xpRemaining} XP to go`;
               body = `${tod} brain break — play a 1-min game to reach Level ${lvl.level + 1}!`;
@@ -673,6 +706,8 @@ export async function scheduleStaggeredDailyFlow(profile: DBKoraProfile): Promis
               repeats: true,
               hour,
               minute,
+              // If already logged/completed today, skip today's alert and resume automatically tomorrow!
+              ...(skipToday ? { atMs: getTomorrowAtMs(hour, minute) } : {}),
             };
           }),
         });
@@ -704,6 +739,7 @@ export async function scheduleMedicineWithResult(med: DBMedicine): Promise<Sched
   if (!granted) return { notifId, scheduled: false, reason: 'permission_denied' };
 
   const { hour, minute } = subtractMinutes(med.timeHHMM || '09:00', 0);
+  const takenToday = Boolean(med.takenDates?.includes(todayISO()));
   try {
     await ensureKoraNotificationChannel();
     await cancelNotificationById(notifId);
@@ -720,6 +756,8 @@ export async function scheduleMedicineWithResult(med: DBMedicine): Promise<Sched
           repeats: true,
           hour,
           minute,
+          // Already taken today -> skip today's alert and resume automatically tomorrow!
+          ...(takenToday ? { atMs: getTomorrowAtMs(hour, minute) } : {}),
         },
       ],
     });
@@ -746,9 +784,11 @@ export async function scheduleBillReminder(bill: DBRecurringBill): Promise<numbe
   if (!granted) return notifId;
 
   const now = new Date();
+  const currentMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  const paidThisMonth = Boolean(bill.paidMonths?.includes(currentMonth));
   const daysThisMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
   let target = new Date(now.getFullYear(), now.getMonth(), Math.min(daysThisMonth, Math.max(1, bill.dueDay)), 9, 0, 0);
-  if (target.getTime() <= now.getTime()) {
+  if (paidThisMonth || target.getTime() <= now.getTime()) {
     const nextMonthDays = new Date(now.getFullYear(), now.getMonth() + 2, 0).getDate();
     target = new Date(now.getFullYear(), now.getMonth() + 1, Math.min(nextMonthDays, Math.max(1, bill.dueDay)), 9, 0, 0);
   }
@@ -798,6 +838,8 @@ export async function scheduleHabitNotifications(): Promise<number> {
   const { hour, minute } = subtractMinutes(profile?.sleepTime || '23:00', 55);
   const tod = timeOfDayLabel(hour);
 
+  // If ALL habits are already done today, skip tonight's alert and resume automatically tomorrow!
+  const allDoneToday = pending.length === 0;
   const previewNames = (pending.length > 0 ? pending : habits)
     .slice(0, 4)
     .map((h) => h.name)
@@ -817,6 +859,7 @@ export async function scheduleHabitNotifications(): Promise<number> {
         repeats: true,
         hour,
         minute,
+        ...(allDoneToday ? { atMs: getTomorrowAtMs(hour, minute) } : {}),
       },
     ],
   }).catch(() => {});
@@ -996,11 +1039,16 @@ export async function rescheduleAllKoraNotifications(profile: DBKoraProfile): Pr
   await scheduleDayPlannerNotifications();
   await scheduleMemoryFollowUpNotifications();
   for (const r of reminders) {
-    if (r.enabled !== false) await scheduleAlarmWithResult(r);
+    if (r.enabled !== false && !r.completed) {
+      await scheduleAlarmWithResult(r);
+    } else if (r.notifId) {
+      await cancelNotificationById(r.notifId);
+    }
   }
   for (const m of medicines) await scheduleMedicineWithResult(m);
   for (const b of bills) {
     if (b.reminderEnabled) await scheduleBillReminder(b);
+    else if (b.notifId) await cancelNotificationById(b.notifId);
   }
 
   // Schedule quiet heads-up warnings 2 days before auto-detected recurring charges

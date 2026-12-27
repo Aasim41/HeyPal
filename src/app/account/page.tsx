@@ -503,9 +503,7 @@ export default function AccountPage() {
               <div className="px-4 pb-4 pt-3 border-t border-[#F4ECE2] space-y-3">
                 <div className="flex items-center justify-between">
                   <button type="button" onClick={() => appNavigate('/life/reminders/')} className="text-xs font-bold text-[#1E7585] flex items-center gap-1">Manage Alarms <ArrowRight className="w-3.5 h-3.5" /></button>
-                  {permState === 'granted' ? (
-                    <span className="px-2.5 py-1 rounded-full bg-[#E3F0EC] text-[#1D7A5F] text-[10px] font-bold">Alerts On</span>
-                  ) : (
+                  {permState !== 'granted' && (
                     <button type="button" onClick={handleEnableAlerts} className="px-2.5 py-1 rounded-full bg-[#1E7585] text-white text-[10px] font-bold">Enable Alerts</button>
                   )}
                 </div>
@@ -529,28 +527,28 @@ export default function AccountPage() {
                     ))}
                   </div>
                 </div>
-                <div className="p-3 rounded-xl bg-[#F2F7F7] border border-[#CFE0E0] flex items-center justify-between gap-2">
-                  <div className="min-w-0">
-                    <p className="text-[11px] font-bold text-[#1A3B42] flex items-center gap-1">
-                      <ShieldAlert className="w-3.5 h-3.5 text-[#1E7585] shrink-0" /> Keep Alarms Reliable
-                    </p>
-                    <p className="text-[10px] text-[#557379] leading-snug">
-                      {batteryOk
-                        ? 'Battery settings look good — alarms replay on restart.'
-                        : 'Disable battery optimization for HeyPal so alarms ring on time.'}
-                    </p>
+                {!batteryOk && (
+                  <div className="p-3 rounded-xl bg-[#F2F7F7] border border-[#CFE0E0] flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-[11px] font-bold text-[#1A3B42] flex items-center gap-1">
+                        <ShieldAlert className="w-3.5 h-3.5 text-[#1E7585] shrink-0" /> Keep Alarms Reliable
+                      </p>
+                      <p className="text-[10px] text-[#557379] leading-snug">
+                        Disable battery optimization for HeyPal so alarms ring on time.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await requestIgnoreBatteryOptimization();
+                        window.setTimeout(() => checkBatteryOptimizationIgnored().then(setBatteryOk), 1500);
+                      }}
+                      className="px-2.5 py-1.5 rounded-lg bg-[#1E7585] text-white text-[10px] font-bold shrink-0"
+                    >
+                      Allow
+                    </button>
                   </div>
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      await requestIgnoreBatteryOptimization();
-                      window.setTimeout(() => checkBatteryOptimizationIgnored().then(setBatteryOk), 1500);
-                    }}
-                    className="px-2.5 py-1.5 rounded-lg bg-[#1E7585] text-white text-[10px] font-bold shrink-0"
-                  >
-                    Open
-                  </button>
-                </div>
+                )}
               </div>
             )}
           </div>

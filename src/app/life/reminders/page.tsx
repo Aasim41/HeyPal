@@ -193,11 +193,7 @@ export default function AlarmsPage() {
             <p className="text-xs text-[#4C7072]">Simple exact-time reminders</p>
           </div>
         </div>
-        {permState === 'granted' ? (
-          <span className="px-3 py-1.5 rounded-full bg-[#E3F0EC] border border-[#BFD9D1] text-[11px] font-bold text-[#255244]">
-            Alerts On
-          </span>
-        ) : (
+        {permState !== 'granted' && (
           <button
             type="button"
             onClick={handleEnableAlerts}

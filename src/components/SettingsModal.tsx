@@ -209,13 +209,15 @@ export function SettingsModal({ isOpen, onClose }: { isOpen: boolean; onClose: (
                 <p className="text-xs text-slate-400 leading-relaxed">
                   Reads payment alerts locally from PhonePe, GPay, Paytm, and banking apps (including small UPI payments) alongside optional bank SMS. Duplicates are automatically merged.
                 </p>
-                <button
-                  type="button"
-                  onClick={() => openNotificationAccessSettings()}
-                  className="btn-12 w-full py-2.5 text-xs border-white/50"
-                >
-                  <span>{notifEnabled ? 'Manage Notification Access' : 'Enable UPI & Bank Notification Reader'}</span>
-                </button>
+                {!notifEnabled && (
+                  <button
+                    type="button"
+                    onClick={() => openNotificationAccessSettings()}
+                    className="btn-12 w-full py-2.5 text-xs border-white/50"
+                  >
+                    <span>Enable UPI &amp; Bank Notification Reader</span>
+                  </button>
+                )}
                 <div className="flex items-center justify-between pt-1 border-t border-white/[0.06] text-[11px] text-slate-400">
                   <span className="inline-flex items-center gap-1.5">
                     <Mail className="w-3.5 h-3.5 text-slate-500" />

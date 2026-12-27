@@ -4,11 +4,16 @@ import { Capacitor, registerPlugin } from '@capacitor/core';
 import type { DBKoraProfile } from './db';
 import {
   getExactAlarmSettingState,
+  getKoraNotificationPermissionState,
   requestExactAlarmPermission,
   requestKoraNotificationPermission,
   scheduleStaggeredDailyFlow,
 } from './koraNotifications';
-import { requestStepSensorPermission, syncPhoneStepsToHealthLog } from './nativeStepCounter';
+import {
+  getStepSensorPermission,
+  requestStepSensorPermission,
+  syncPhoneStepsToHealthLog,
+} from './nativeStepCounter';
 
 interface NativeSmsPermissionPlugin {
   requestPermission(): Promise<{ granted: boolean }>;
@@ -37,9 +42,11 @@ export async function requestAllOnboardingPermissions(
     exactAlarm: 'unsupported',
   };
 
-  // 1. Notifications (POST_NOTIFICATIONS) + create v2 channels + schedule daily flow
+  // 1. Notifications (POST_NOTIFICATIONS) — skip if already granted
   try {
-    result.notifications = await requestKoraNotificationPermission();
+    const curNotif = await getKoraNotificationPermissionState();
+    result.notifications =
+      curNotif === 'granted' ? true : await requestKoraNotificationPermission();
     if (result.notifications) {
       await scheduleStaggeredDailyFlow(profile);
     }
@@ -55,9 +62,11 @@ export async function requestAllOnboardingPermissions(
     window.localStorage.setItem('heypal_steps_prompted_v1', '1');
   } catch {}
 
-  // 2. Physical Activity / Hardware Step Counter (ACTIVITY_RECOGNITION)
+  // 2. Physical Activity / Hardware Step Counter — skip if already granted
   try {
-    result.steps = await requestStepSensorPermission();
+    const curSteps = await getStepSensorPermission();
+    result.steps =
+      curSteps === 'granted' ? true : await requestStepSensorPermission();
     if (result.steps) {
       await syncPhoneStepsToHealthLog();
     }
