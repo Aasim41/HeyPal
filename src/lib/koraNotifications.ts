@@ -57,9 +57,28 @@ interface HeyPalNotifPluginInterface {
   cancelSilent(opts: { ids: number[] }): Promise<void>;
   drainPendingActions(): Promise<{ actions: Array<{ actionId: string; extra?: Record<string, any>; ts?: number }> }>;
   refreshWidgets(): Promise<void>;
+  isIgnoringBatteryOptimizations(): Promise<{ ignoring: boolean }>;
+  openBatteryOptimizationSettings(): Promise<void>;
 }
 
 const HeyPalNotif = registerPlugin<HeyPalNotifPluginInterface>('HeyPalNotif');
+
+export async function checkBatteryOptimizationIgnored(): Promise<boolean> {
+  if (!Capacitor.isNativePlatform()) return true;
+  try {
+    const res = await HeyPalNotif.isIgnoringBatteryOptimizations();
+    return Boolean(res?.ignoring);
+  } catch {
+    return true;
+  }
+}
+
+export async function requestIgnoreBatteryOptimization(): Promise<void> {
+  if (!Capacitor.isNativePlatform()) return;
+  try {
+    await HeyPalNotif.openBatteryOptimizationSettings();
+  } catch {}
+}
 
 export async function refreshNativeWidgets(): Promise<void> {
   if (!Capacitor.isNativePlatform()) return;

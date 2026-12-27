@@ -8,6 +8,7 @@ import android.app.PendingIntent;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
@@ -24,9 +25,10 @@ import org.json.JSONObject;
  * - Concept 3 monochrome smallIcon + full-color largeIcon
  * - BroadcastReceiver action buttons (NEVER opens the app!)
  * - Optional deepLink on notification body tap (e.g. /play/ for Games & Level nudges)
- * - Automatic daily/weekly rescheduling for fixed clock times
+ * - Persistent alarm registry in SharedPreferences so BootReceiver replays all alarms after restart
  */
 public class HeyPalNotifPublisher extends BroadcastReceiver {
+    public static final String PREFS_ALARMS = "heypal_alarm_registry";
     public static final String EXTRA_ID = "id";
     public static final String EXTRA_TITLE = "title";
     public static final String EXTRA_BODY = "body";
@@ -80,7 +82,6 @@ public class HeyPalNotifPublisher extends BroadcastReceiver {
             builder.setStyle(new NotificationCompat.BigTextStyle().bigText(largeBody));
         }
 
-        // Body tap opens the app (and routes to deepLink when provided, e.g. /play/)
         Intent openIntent = new Intent(context, MainActivity.class);
         openIntent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         if (deepLink != null && !deepLink.isEmpty()) {
@@ -121,9 +122,96 @@ public class HeyPalNotifPublisher extends BroadcastReceiver {
             NotificationManagerCompat.from(context).notify(id, notification);
         } catch (SecurityException ignored) {}
 
-        // Reschedule repeating fixed-clock notification cleanly
+        // Reschedule repeating alarm, or remove completed one-shot from registry
         if (repeats && hour >= 0 && minute >= 0) {
             scheduleNext(context, intent, id, hour, minute, weekday);
+        } else {
+            removeSavedAlarm(context, id);
+        }
+    }
+
+    public static void saveAlarmSpec(Context context, int id, JSONObject item) {
+        try {
+            SharedPreferences prefs = context.getSharedPreferences(PREFS_ALARMS, Context.MODE_PRIVATE);
+            prefs.edit().putString(String.valueOf(id), item.toString()).apply();
+        } catch (Exception ignored) {}
+    }
+
+    public static void removeSavedAlarm(Context context, int id) {
+        try {
+            SharedPreferences prefs = context.getSharedPreferences(PREFS_ALARMS, Context.MODE_PRIVATE);
+            prefs.edit().remove(String.valueOf(id)).apply();
+        } catch (Exception ignored) {}
+    }
+
+    public static boolean scheduleFromJson(Context context, JSONObject item, boolean persist) {
+        AlarmManager am = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
+        if (am == null || item == null) return false;
+        try {
+            int id = item.getInt("id");
+            String title = item.optString("title", "HeyPal");
+            String body = item.optString("body", "");
+            String largeBody = item.optString("largeBody", "");
+            String channelId = item.optString("channelId", "heypal_auto_logs_v2");
+            String deepLink = item.optString("deepLink", "");
+            JSONArray actions = item.optJSONArray("actions");
+            JSONObject extra = item.optJSONObject("extra");
+            boolean repeats = item.optBoolean("repeats", false);
+            int hour = item.optInt("hour", -1);
+            int minute = item.optInt("minute", -1);
+            int weekday = item.optInt("weekday", -1);
+            long atMs = item.optLong("atMs", 0L);
+
+            ensureChannel(context, channelId);
+
+            long triggerAt;
+            if (atMs > System.currentTimeMillis() + 1000) {
+                triggerAt = atMs;
+            } else if (repeats && hour >= 0 && minute >= 0) {
+                triggerAt = computeNextTriggerMs(hour, minute, weekday);
+            } else if (hour >= 0 && minute >= 0 && atMs == 0L) {
+                triggerAt = computeNextTriggerMs(hour, minute, weekday);
+            } else {
+                // Past one-shot alarm — remove stale entry
+                removeSavedAlarm(context, id);
+                return false;
+            }
+
+            Intent pub = new Intent(context, HeyPalNotifPublisher.class);
+            pub.putExtra(EXTRA_ID, id);
+            pub.putExtra(EXTRA_TITLE, title);
+            pub.putExtra(EXTRA_BODY, body);
+            pub.putExtra(EXTRA_LARGE_BODY, largeBody);
+            pub.putExtra(EXTRA_CHANNEL_ID, channelId);
+            pub.putExtra(EXTRA_DEEP_LINK, deepLink);
+            pub.putExtra(EXTRA_ACTIONS_JSON, actions != null ? actions.toString() : "[]");
+            pub.putExtra(EXTRA_PAYLOAD, extra != null ? extra.toString() : "{}");
+            pub.putExtra(EXTRA_REPEATS, repeats);
+            pub.putExtra(EXTRA_HOUR, hour);
+            pub.putExtra(EXTRA_MINUTE, minute);
+            pub.putExtra(EXTRA_WEEKDAY, weekday);
+
+            int piFlags = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0);
+            PendingIntent pi = PendingIntent.getBroadcast(context, id, pub, piFlags);
+
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !am.canScheduleExactAlarms()) {
+                    am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi);
+                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi);
+                } else {
+                    am.setExact(AlarmManager.RTC_WAKEUP, triggerAt, pi);
+                }
+            } catch (SecurityException ignored) {
+                am.set(AlarmManager.RTC_WAKEUP, triggerAt, pi);
+            }
+
+            if (persist) {
+                saveAlarmSpec(context, id, item);
+            }
+            return true;
+        } catch (Exception e) {
+            return false;
         }
     }
 

@@ -377,7 +377,7 @@ export async function restoreFromAutoFilesystemSnapshotIfEmpty(): Promise<{ rest
     }
 
     const restoreRes = await restoreDatabaseFromPayload(parsed);
-    console.log(`[Lumina Anti-Wipe Engine] Automatically restored ${restoreRes.txCount} transactions from persistent vault!`);
+    // Auto-restored transactions from local persistent vault
     return { restored: true, txCount: restoreRes.txCount };
   } catch (err) {
     console.error('[Lumina Anti-Wipe Engine] Restore error:', err);

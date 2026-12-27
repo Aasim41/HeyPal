@@ -10,7 +10,6 @@ export async function requestNotificationPermissions() {
       await LocalNotifications.requestPermissions();
     }
   } catch (e) {
-    console.log('Push notifications not available on this platform');
   }
 }
 
@@ -35,7 +34,6 @@ export async function scheduleImmediateNotification(title: string, body: string,
       ],
     });
   } catch (e) {
-    console.log('Notifications not supported');
   }
 }
 
@@ -105,7 +103,6 @@ export async function scheduleSubscriptionReminders(subscriptions: any[], curren
       });
     }
   } catch (e) {
-    console.log('Notifications not supported', e);
   }
 }
 
@@ -222,7 +219,6 @@ export async function scheduleDailyEveningRecap(spentToday: number = 0, dailyAll
       localStorage.setItem('lumina_recap_key', recapStateKey);
     }
   } catch (e) {
-    console.log('Daily check-in notifications not supported or disabled', e);
   }
 }
 
@@ -273,7 +269,6 @@ export async function scheduleRecurringNotifications() {
       ],
     });
   } catch (e) {
-    console.log('Notifications not supported');
   }
 }
 

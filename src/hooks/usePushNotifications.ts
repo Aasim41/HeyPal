@@ -29,8 +29,8 @@ export function usePushNotifications() {
         await PushNotifications.register();
         registered.current = true;
 
-        PushNotifications.addListener('registration', async (token) => {
-          console.log('Push registration success, token: ' + token.value);
+        PushNotifications.addListener('registration', async () => {
+          // Device token handled on-device only
         });
 
         PushNotifications.addListener('registrationError', (error: any) => {

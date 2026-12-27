@@ -19,6 +19,9 @@ import {
   HelpCircle,
   ArrowRight,
   Copy,
+  Download,
+  Upload,
+  ShieldAlert,
 } from 'lucide-react';
 import { BottomNav } from '@/components/BottomNav';
 import { KoraAvatar } from '@/components/KoraAvatar';
@@ -36,10 +39,17 @@ import {
   updateKoraProfile,
 } from '@/lib/koraStore';
 import {
+  checkBatteryOptimizationIgnored,
   getKoraNotificationPermissionState,
+  requestIgnoreBatteryOptimization,
   requestKoraNotificationPermission,
   scheduleStaggeredDailyFlow,
 } from '@/lib/koraNotifications';
+import {
+  exportLocalBackup,
+  isBackupEncrypted,
+  restoreLocalBackup,
+} from '@/lib/localBackup';
 import { downloadMonthlyPdfReport } from '@/lib/koraPdfReport';
 import {
   checkBiometricAvailable,
@@ -81,14 +91,18 @@ export default function AccountPage() {
   const [heightIn, setHeightIn] = useState('7');
   const [saving, setSaving] = useState(false);
   const [permState, setPermState] = useState<'granted' | 'denied' | 'prompt' | 'unsupported'>('prompt');
+  const [batteryOk, setBatteryOk] = useState(true);
+  const [backupPass, setBackupPass] = useState('');
+  const [backupBusy, setBackupBusy] = useState(false);
   const [faqOpen, setFaqOpen] = useState(false);
 
   const scopeRef = useKoraGsapEntrance([Boolean(form)]);
 
   const load = useCallback(async () => {
-    const [p, perm] = await Promise.all([
+    const [p, perm, batt] = await Promise.all([
       ensureKoraProfile(),
       getKoraNotificationPermissionState(),
+      checkBatteryOptimizationIgnored(),
     ]);
     setForm(p);
     setWaterGoalL(String(parseFloat(((p.waterGoalMl || 2500) / 1000).toFixed(2))));
@@ -96,6 +110,7 @@ export default function AccountPage() {
     setHeightFt(String(conv.ft));
     setHeightIn(String(conv.inches));
     setPermState(perm);
+    setBatteryOk(batt);
   }, []);
 
   useEffect(() => {
@@ -514,6 +529,28 @@ export default function AccountPage() {
                     ))}
                   </div>
                 </div>
+                <div className="p-3 rounded-xl bg-[#F2F7F7] border border-[#CFE0E0] flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="text-[11px] font-bold text-[#1A3B42] flex items-center gap-1">
+                      <ShieldAlert className="w-3.5 h-3.5 text-[#1E7585] shrink-0" /> Keep Alarms Reliable
+                    </p>
+                    <p className="text-[10px] text-[#557379] leading-snug">
+                      {batteryOk
+                        ? 'Battery settings look good — alarms replay on restart.'
+                        : 'Disable battery optimization for HeyPal so alarms ring on time.'}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await requestIgnoreBatteryOptimization();
+                      window.setTimeout(() => checkBatteryOptimizationIgnored().then(setBatteryOk), 1500);
+                    }}
+                    className="px-2.5 py-1.5 rounded-lg bg-[#1E7585] text-white text-[10px] font-bold shrink-0"
+                  >
+                    Open
+                  </button>
+                </div>
               </div>
             )}
           </div>
@@ -528,7 +565,68 @@ export default function AccountPage() {
               '#FCF3E1'
             )}
             {openSection === 'reports' && (
-              <div className="px-4 pb-4 pt-3 border-t border-[#F4ECE2] space-y-2">
+              <div className="px-4 pb-4 pt-3 border-t border-[#F4ECE2] space-y-2.5">
+                <div className="p-3 rounded-2xl bg-[#F4F7F3] border border-[#CFE3D6] space-y-2">
+                  <p className="text-[11px] font-bold text-[#1A382B]">Encrypted Local Backup (.heypal)</p>
+                  <input
+                    type="password"
+                    value={backupPass}
+                    onChange={(e) => setBackupPass(e.target.value)}
+                    placeholder="Optional passphrase (min 4 chars for AES-256)"
+                    className="w-full rounded-xl bg-white border border-[#CFE3D6] px-3 py-2 text-xs outline-none"
+                  />
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      disabled={backupBusy}
+                      onClick={async () => {
+                        setBackupBusy(true);
+                        try {
+                          const res = await exportLocalBackup(backupPass);
+                          toast.success(
+                            `${res.encrypted ? 'Encrypted backup' : 'Backup'} saved (${res.recordCount} items)`
+                          );
+                        } catch (err: any) {
+                          toast.error(err?.message || 'Backup failed');
+                        } finally {
+                          setBackupBusy(false);
+                        }
+                      }}
+                      className="py-2 rounded-xl bg-[#2A6B4F] text-white text-[11px] font-bold flex items-center justify-center gap-1 disabled:opacity-50"
+                    >
+                      <Download className="w-3.5 h-3.5" /> Save Backup
+                    </button>
+                    <label className="py-2 rounded-xl bg-white border border-[#2A6B4F] text-[#2A6B4F] text-[11px] font-bold flex items-center justify-center gap-1 cursor-pointer">
+                      <Upload className="w-3.5 h-3.5" /> Restore File
+                      <input
+                        type="file"
+                        accept=".heypal,.json,application/json"
+                        className="hidden"
+                        onChange={async (e) => {
+                          const file = e.target.files?.[0];
+                          e.target.value = '';
+                          if (!file) return;
+                          setBackupBusy(true);
+                          try {
+                            const txt = await file.text();
+                            const enc = await isBackupEncrypted(txt);
+                            if (enc && !backupPass.trim()) {
+                              toast.error('Enter the passphrase above first, then pick the file again');
+                              return;
+                            }
+                            const res = await restoreLocalBackup(txt, backupPass);
+                            toast.success(`Restored ${res.restoredRecords} records`);
+                            load();
+                          } catch (err: any) {
+                            toast.error(err?.message || 'Restore failed');
+                          } finally {
+                            setBackupBusy(false);
+                          }
+                        }}
+                      />
+                    </label>
+                  </div>
+                </div>
                 <button type="button" onClick={() => downloadMonthlyPdfReport().then(() => toast.success('PDF downloaded')).catch(() => toast.error('PDF failed'))} className="w-full py-2.5 rounded-xl bg-[#FCF6EB] border border-[#E8D7B8] text-xs font-bold text-[#9E6E2B] flex items-center justify-center gap-1.5">
                   <FileText className="w-3.5 h-3.5" /> Monthly PDF Report
                 </button>

@@ -7,6 +7,7 @@
     "build": "next build",
     "start": "next start",
     "test": "node --experimental-strip-types scripts/run-all-tests.ts",
+    "test:unit": "vitest run",
     "test:all": "node --experimental-strip-types scripts/run-all-tests.ts",
     "test:baseline": "node --experimental-strip-types scripts/test-sms-parser.ts && node --experimental-strip-types scripts/test-upi.ts",
     "test:sms": "node --experimental-strip-types scripts/test-sms-parser.ts",
@@ -27,8 +28,6 @@
     "@capacitor/push-notifications": "^8.0.1",
     "@capacitor/share": "^8.0.1",
     "@gsap/react": "^2.1.2",
-    "@supabase/ssr": "^0.12.4",
-    "@supabase/supabase-js": "^2.112.0",
     "@tailwindcss/postcss": "^4.3.2",
     "@types/canvas-confetti": "^1.9.0",
     "@types/papaparse": "^5.5.2",
@@ -67,6 +66,7 @@
     "fake-indexeddb": "^6.2.8",
     "postcss": "^8.5.16",
     "tailwindcss": "^4.3.2",
-    "typescript": "^5"
+    "typescript": "^5",
+    "vitest": "^3.2.4"
   }
 }

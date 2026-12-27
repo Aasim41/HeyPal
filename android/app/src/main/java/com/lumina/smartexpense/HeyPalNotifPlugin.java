@@ -4,7 +4,10 @@ import android.app.AlarmManager;
 import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
+import android.net.Uri;
 import android.os.Build;
+import android.os.PowerManager;
+import android.provider.Settings;
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
@@ -15,8 +18,9 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 /**
- * Schedules HeyPal notifications with silent BroadcastReceiver action buttons
- * so tapping "+0.25 L", "Great", "Taken", "Done", or "Snooze" never launches the app.
+ * Schedules HeyPal notifications with silent BroadcastReceiver action buttons,
+ * persists alarm specs for BootReceiver replay after phone restarts,
+ * refreshes home screen widgets, and exposes battery-optimization helpers.
  */
 @CapacitorPlugin(name = "HeyPalNotif")
 public class HeyPalNotifPlugin extends Plugin {
@@ -29,68 +33,12 @@ public class HeyPalNotifPlugin extends Plugin {
             return;
         }
         Context ctx = getContext();
-        AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
-        if (am == null) {
-            call.reject("AlarmManager unavailable");
-            return;
-        }
-        int piFlags = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0);
         int count = 0;
 
         try {
             for (int i = 0; i < list.length(); i++) {
                 JSONObject item = list.getJSONObject(i);
-                int id = item.getInt("id");
-                String title = item.optString("title", "HeyPal");
-                String body = item.optString("body", "");
-                String largeBody = item.optString("largeBody", "");
-                String channelId = item.optString("channelId", "heypal_auto_logs_v2");
-                String deepLink = item.optString("deepLink", "");
-                JSONArray actions = item.optJSONArray("actions");
-                JSONObject extra = item.optJSONObject("extra");
-                boolean repeats = item.optBoolean("repeats", false);
-                int hour = item.optInt("hour", -1);
-                int minute = item.optInt("minute", -1);
-                int weekday = item.optInt("weekday", -1);
-                long atMs = item.optLong("atMs", 0L);
-
-                HeyPalNotifPublisher.ensureChannel(ctx, channelId);
-
-                Intent pub = new Intent(ctx, HeyPalNotifPublisher.class);
-                pub.putExtra(HeyPalNotifPublisher.EXTRA_ID, id);
-                pub.putExtra(HeyPalNotifPublisher.EXTRA_TITLE, title);
-                pub.putExtra(HeyPalNotifPublisher.EXTRA_BODY, body);
-                pub.putExtra(HeyPalNotifPublisher.EXTRA_LARGE_BODY, largeBody);
-                pub.putExtra(HeyPalNotifPublisher.EXTRA_CHANNEL_ID, channelId);
-                pub.putExtra(HeyPalNotifPublisher.EXTRA_DEEP_LINK, deepLink);
-                pub.putExtra(HeyPalNotifPublisher.EXTRA_ACTIONS_JSON, actions != null ? actions.toString() : "[]");
-                pub.putExtra(HeyPalNotifPublisher.EXTRA_PAYLOAD, extra != null ? extra.toString() : "{}");
-                pub.putExtra(HeyPalNotifPublisher.EXTRA_REPEATS, repeats);
-                pub.putExtra(HeyPalNotifPublisher.EXTRA_HOUR, hour);
-                pub.putExtra(HeyPalNotifPublisher.EXTRA_MINUTE, minute);
-                pub.putExtra(HeyPalNotifPublisher.EXTRA_WEEKDAY, weekday);
-
-                PendingIntent pi = PendingIntent.getBroadcast(ctx, id, pub, piFlags);
-                long triggerAt;
-                if (atMs > System.currentTimeMillis() + 1000) {
-                    triggerAt = atMs;
-                } else if (hour >= 0 && minute >= 0) {
-                    triggerAt = HeyPalNotifPublisher.computeNextTriggerMs(hour, minute, weekday);
-                } else {
-                    continue;
-                }
-
-                try {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !am.canScheduleExactAlarms()) {
-                        am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi);
-                    } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                        am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi);
-                    } else {
-                        am.setExact(AlarmManager.RTC_WAKEUP, triggerAt, pi);
-                    }
-                    count++;
-                } catch (SecurityException ignored) {
-                    am.set(AlarmManager.RTC_WAKEUP, triggerAt, pi);
+                if (HeyPalNotifPublisher.scheduleFromJson(ctx, item, true)) {
                     count++;
                 }
             }
@@ -118,6 +66,7 @@ public class HeyPalNotifPlugin extends Plugin {
                 Intent pub = new Intent(ctx, HeyPalNotifPublisher.class);
                 PendingIntent pi = PendingIntent.getBroadcast(ctx, id, pub, piFlags);
                 if (am != null && pi != null) am.cancel(pi);
+                HeyPalNotifPublisher.removeSavedAlarm(ctx, id);
             }
         } catch (Exception ignored) {}
         call.resolve();
@@ -140,5 +89,42 @@ public class HeyPalNotifPlugin extends Plugin {
     public void refreshWidgets(PluginCall call) {
         HeyPalWidgetRefresh.refreshAll(getContext());
         call.resolve();
+    }
+
+    @PluginMethod
+    public void isIgnoringBatteryOptimizations(PluginCall call) {
+        boolean ignoring = true;
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                PowerManager pm = (PowerManager) getContext().getSystemService(Context.POWER_SERVICE);
+                ignoring = pm == null || pm.isIgnoringBatteryOptimizations(getContext().getPackageName());
+            }
+        } catch (Exception ignored) {}
+        JSObject ret = new JSObject();
+        ret.put("ignoring", ignoring);
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void openBatteryOptimizationSettings(PluginCall call) {
+        Context ctx = getContext();
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                Intent settings = new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS);
+                settings.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                ctx.startActivity(settings);
+            }
+            call.resolve();
+        } catch (Exception e) {
+            try {
+                Intent appSettings = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+                appSettings.setData(Uri.parse("package:" + ctx.getPackageName()));
+                appSettings.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                ctx.startActivity(appSettings);
+                call.resolve();
+            } catch (Exception ex) {
+                call.reject("Could not open battery settings: " + ex.getMessage());
+            }
+        }
     }
 }

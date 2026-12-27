@@ -1,0 +1,165 @@
+import { describe, expect, it } from 'vitest';
+import {
+  cmToFtIn,
+  computeLevelFromXp,
+  estimateCaloriesFromSteps,
+  formatLitres,
+  ftInToCm,
+} from '../koraStore';
+import {
+  extractEventTopic,
+  extractMemoryFromMessage,
+  parseEventDateFromText,
+} from '../koraCompanionEngine';
+import { detectRecurringExpenses } from '../recurringDetector';
+import { getHabitColor, suggestHabitReminderTime } from '../adaptiveEngine';
+import { detectCrisis, isMinorUser } from '../koraSafety';
+import type { DBHabit, DBTransaction } from '../db';
+
+describe('Health & Unit Calculations (koraStore)', () => {
+  it('formats water accurately in litres', () => {
+    expect(formatLitres(0)).toBe('0 L');
+    expect(formatLitres(250)).toBe('0.25 L');
+    expect(formatLitres(1500)).toBe('1.5 L');
+    expect(formatLitres(2000)).toBe('2 L');
+    expect(formatLitres(-100)).toBe('0 L');
+  });
+
+  it('converts cm <-> ft/in consistently', () => {
+    const conv = cmToFtIn(170);
+    expect(conv.ft).toBe(5);
+    expect(conv.inches).toBe(7);
+    expect(ftInToCm(5, 7)).toBe(170);
+  });
+
+  it('estimates calories burned from steps and body weight', () => {
+    expect(estimateCaloriesFromSteps(0, 68)).toBe(0);
+    expect(estimateCaloriesFromSteps(5000, 68)).toBe(200);
+    expect(estimateCaloriesFromSteps(5000, 85)).toBeGreaterThan(estimateCaloriesFromSteps(5000, 60));
+  });
+
+  it('computes XP levels and progress bounds properly', () => {
+    const lvl1 = computeLevelFromXp(0);
+    expect(lvl1.level).toBe(1);
+    expect(lvl1.progress).toBe(0);
+
+    const lvl2 = computeLevelFromXp(120);
+    expect(lvl2.level).toBe(2);
+    expect(lvl2.progress).toBeGreaterThanOrEqual(0);
+    expect(lvl2.progress).toBeLessThanOrEqual(1);
+  });
+});
+
+describe('Memory Event Date & Topic Parsing (koraCompanionEngine)', () => {
+  it('extracts event topics cleanly', () => {
+    expect(extractEventTopic('I have an exam on Tuesday')).toBe('exam');
+    expect(extractEventTopic('Job interview next Friday')).toBe('interview');
+    expect(extractEventTopic('Doctor appointment tomorrow')).toBe('appointment');
+  });
+
+  it('parses natural relative dates and ISO dates', () => {
+    expect(parseEventDateFromText('Meeting on 2027-01-15')).toBe('2027-01-15');
+    const tomorrow = parseEventDateFromText('exam tomorrow');
+    expect(tomorrow).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    const tuesday = parseEventDateFromText('exam on Tuesday');
+    expect(tuesday).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  });
+
+  it('extracts structured event memories with followUpDate', () => {
+    const mem = extractMemoryFromMessage('I have a chemistry exam tomorrow');
+    expect(mem).not.toBeNull();
+    expect(mem?.category).toBe('notes');
+    expect(mem?.followUpDate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  });
+});
+
+describe('Recurring Expense Detector (recurringDetector)', () => {
+  it('spots monthly repeated merchants and projects next charge', () => {
+    const txs: DBTransaction[] = [
+      {
+        id: '1',
+        date: '2026-10-05',
+        merchant_raw: 'Netflix',
+        merchant_clean: 'Netflix',
+        amount: 499,
+        amount_paise: 49900,
+        category: 'Entertainment',
+        type: 'debit',
+        source: 'sms',
+      } as DBTransaction,
+      {
+        id: '2',
+        date: '2026-11-05',
+        merchant_raw: 'Netflix',
+        merchant_clean: 'Netflix',
+        amount: 499,
+        amount_paise: 49900,
+        category: 'Entertainment',
+        type: 'debit',
+        source: 'sms',
+      } as DBTransaction,
+      {
+        id: '3',
+        date: '2026-12-05',
+        merchant_raw: 'Netflix',
+        merchant_clean: 'Netflix',
+        amount: 499,
+        amount_paise: 49900,
+        category: 'Entertainment',
+        type: 'debit',
+        source: 'sms',
+      } as DBTransaction,
+    ];
+    const res = detectRecurringExpenses(txs);
+    expect(res.insights.length).toBe(1);
+    expect(res.insights[0].merchant).toBe('Netflix');
+    expect(res.insights[0].avgAmount).toBe(499);
+    expect(res.recurringTxIds.size).toBe(3);
+  });
+
+  it('ignores single one-off transactions', () => {
+    const txs: DBTransaction[] = [
+      {
+        id: '1',
+        date: '2026-12-10',
+        merchant_raw: 'Local Cafe',
+        merchant_clean: 'Local Cafe',
+        amount: 120,
+        amount_paise: 12000,
+        category: 'Food',
+        type: 'debit',
+        source: 'manual',
+      } as DBTransaction,
+    ];
+    const res = detectRecurringExpenses(txs);
+    expect(res.insights.length).toBe(0);
+  });
+});
+
+describe('Adaptive Habit Helpers (adaptiveEngine)', () => {
+  it('staggers habit reminder times without collisions', () => {
+    const first = suggestHabitReminderTime('Morning water', []);
+    const second = suggestHabitReminderTime('Morning stretch', [first]);
+    expect(second).not.toBe(first);
+  });
+
+  it('remaps legacy #7A543B color to distinct palette entries', () => {
+    const h = { id: 'a', name: 'Read', color: '#7A543B' } as DBHabit;
+    expect(getHabitColor(h, 0)).not.toBe('#7A543B');
+    expect(getHabitColor(h, 1)).not.toBe(getHabitColor(h, 0));
+  });
+});
+
+describe('Companion Safety Guardrails (koraSafety)', () => {
+  it('detects minors accurately', () => {
+    expect(isMinorUser(15)).toBe(true);
+    expect(isMinorUser(17)).toBe(true);
+    expect(isMinorUser(18)).toBe(false);
+    expect(isMinorUser(undefined)).toBe(false);
+  });
+
+  it('flags explicit crisis text and ignores normal stress', () => {
+    expect(detectCrisis('I want to kill myself', 20)).toBe(true);
+    expect(detectCrisis('feeling tired after studying for my exam', 20)).toBe(false);
+  });
+});
