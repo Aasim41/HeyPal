@@ -5,6 +5,9 @@ on:
     branches: [ main ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build-apk:
     runs-on: ubuntu-latest
@@ -96,3 +99,24 @@ jobs:
           name: HeyPal-Release-APK
           path: HeyPal-v1.0.0.apk
           retention-days: 30
+
+      - name: Publish Release in GitHub Releases tab
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.0
+          name: HeyPal v1.0.0
+          body: |
+            Signed Release APK for **HeyPal** (`com.heypal.app`).
+
+            ### Highlights
+            - Live moving Sun & Moon sky arc synced to real clock time
+            - Mindful Buddy Daily Care Trio (3 pats / 2h cooldown, rotating daily treat, share a small win, +40 XP bonus)
+            - Mood-adaptive Home, companion tone, and suggestions (Momentum, Good Flow, Light Pace, Gentle Mode)
+            - Day Planner events & inline Add Event replacing the Home tasks card
+            - Reboot-safe alarms (`HeyPalBootReceiver`), encrypted `.heypal` local backup/restore, battery-optimization helper
+            - Close the Day card, Buddy Fix Card, Memory -> Planner/Focus/Notifications, Cross-Pillar Insights, Weekly Comparison Charts
+            - 4 Concept 3 Home Screen widgets with silent action buttons, Fingerprint/PIN app lock
+          files: HeyPal-v1.0.0.apk
+          draft: false
+          prerelease: false
+          make_latest: true
