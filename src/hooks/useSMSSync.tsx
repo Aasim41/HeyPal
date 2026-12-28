@@ -1,6 +1,7 @@
 import { useEffect, useRef, useCallback } from 'react';
 import { parseMultipleSMS, ParsedTransaction } from '@/lib/smsParser';
 import { parsePaymentNotification, RawPaymentNotification } from '@/lib/notificationParser';
+import { parseUpiReceiptText } from '@/lib/upiReceiptParser';
 import { findDuplicateTransaction, isGenericMerchantLabel } from '@/lib/dedup';
 import { categorize, extractMerchantSignals } from '@/lib/categorizer';
 import { normalizeOverrideKey } from '@/lib/learnedCategorizer';
@@ -9,6 +10,8 @@ import { db, DBTransaction, generateId, nowISO, toLocalDateStr, toPaise, fromPai
 import { invalidateTransactionCache, isVaultRoundUpEnabled } from '@/lib/api';
 import { isAuthenticated, getUser } from '@/lib/auth';
 import { parseBillFromSMS, saveTrackedBill } from '@/lib/billTracker';
+import { emitDataUpdated } from '@/lib/dataEvents';
+import { syncKoraWidgetSnapshot } from '@/lib/koraWidgetBridge';
 import { soundFX } from '@/lib/soundFx';
 import toast from 'react-hot-toast';
 
@@ -58,7 +61,7 @@ function setLastSyncTime(time: number) {
   localStorage.setItem('lumina_last_sms_sync', String(time));
 }
 
-async function readSMSMessages(): Promise<Array<{ body: string; sender: string; date: string }>> {
+async function readSMSMessages(allowPrompt: boolean = false): Promise<Array<{ body: string; sender: string; date: string }>> {
   try {
     const { Capacitor, registerPlugin } = await import('@capacitor/core');
     if (!Capacitor.isNativePlatform()) {
@@ -67,21 +70,23 @@ async function readSMSMessages(): Promise<Array<{ body: string; sender: string; 
 
     const NativeSms = registerPlugin<any>('NativeSms');
 
-    // First-install safeguard: if permission was just granted and no baseline exists yet,
-    // anchor the baseline to right now and do NOT backfill historical pre-install SMS.
-    const storedBaseline = localStorage.getItem(SMS_BASELINE_KEY);
-    if (!storedBaseline) {
-      if (typeof NativeSms.requestPermission === 'function') {
-        const perm = await NativeSms.requestPermission();
-        if (!perm?.granted) return [];
-      } else {
-        await NativeSms.getSms();
-      }
-      localStorage.setItem(SMS_BASELINE_KEY, String(Date.now()));
-      return [];
+    // Never surprise users with a permission popup during background auto-sync
+    if (!allowPrompt && typeof NativeSms.checkPermission === 'function') {
+      const check = await NativeSms.checkPermission();
+      if (!check?.granted) return [];
+    } else if (allowPrompt && typeof NativeSms.requestPermission === 'function') {
+      const perm = await NativeSms.requestPermission();
+      if (!perm?.granted) return [];
     }
 
-    const baselineTs = parseInt(storedBaseline, 10) || Date.now();
+    // Seed baseline to last 7 days on first read so recent bank SMS aren't silently dropped
+    let storedBaseline = localStorage.getItem(SMS_BASELINE_KEY);
+    if (!storedBaseline) {
+      storedBaseline = String(Date.now() - (7 * 24 * 60 * 60 * 1000));
+      localStorage.setItem(SMS_BASELINE_KEY, storedBaseline);
+    }
+
+    const baselineTs = parseInt(storedBaseline, 10) || (Date.now() - (7 * 24 * 60 * 60 * 1000));
     const sixtyDaysAgo = Date.now() - (60 * 24 * 60 * 60 * 1000);
     const minTimestamp = Math.max(sixtyDaysAgo, baselineTs);
 
@@ -153,7 +158,7 @@ interface IncomingParsedEvent {
   type: 'debit' | 'credit';
   hash: string;
   rawBody: string;
-  source: 'auto_sms' | 'auto_notification';
+  source: 'auto_sms' | 'auto_notification' | 'receipt_share';
   timestampMs?: number;
 }
 
@@ -164,6 +169,7 @@ async function syncTransactions(events: IncomingParsedEvent[]): Promise<{
   totalDebitAmount: number;
   lastCreditMerchant: string;
   lastDebitMerchant: string;
+  lastCategory: string;
 }> {
   // 1. Fetch all current transactions and tracked subscriptions from IndexedDB in ONE parallel read
   const [allExistingTxns, subs] = await Promise.all([
@@ -184,6 +190,7 @@ async function syncTransactions(events: IncomingParsedEvent[]): Promise<{
       totalDebitAmount: 0,
       lastCreditMerchant: '',
       lastDebitMerchant: '',
+      lastCategory: '',
     };
   }
 
@@ -252,6 +259,7 @@ async function syncTransactions(events: IncomingParsedEvent[]): Promise<{
   let totalDebitAmount = 0;
   let lastCreditMerchant = '';
   let lastDebitMerchant = '';
+  let lastCategory = '';
 
   for (const txn of newTransactions) {
     // A. Reconcile with pending manual/UPI payment
@@ -359,10 +367,12 @@ async function syncTransactions(events: IncomingParsedEvent[]): Promise<{
       syncedCredits++;
       totalCreditAmount += normAmount;
       lastCreditMerchant = cleanMerchant;
+      lastCategory = category;
     } else {
       syncedDebits++;
       totalDebitAmount += normAmount;
       lastDebitMerchant = cleanMerchant;
+      lastCategory = category;
     }
   }
 
@@ -421,6 +431,7 @@ async function syncTransactions(events: IncomingParsedEvent[]): Promise<{
     totalDebitAmount,
     lastCreditMerchant,
     lastDebitMerchant,
+    lastCategory,
   };
 }
 
@@ -451,7 +462,7 @@ export function useSMSSync(onSyncComplete?: (count: number) => void) {
       await ensureParserMigration();
 
       const [messages, rawNotifs] = await Promise.all([
-        readSMSMessages(),
+        readSMSMessages(isManual),
         readPendingNotifications(),
       ]);
 
@@ -556,7 +567,7 @@ export function useSMSSync(onSyncComplete?: (count: number) => void) {
                     title: notificationTitle,
                     body: notificationBody,
                     id: 5001,
-                    smallIcon: 'ic_stat_icon_config_sample',
+                    smallIcon: 'ic_stat_heypal',
                   },
                 ],
               });
@@ -564,6 +575,8 @@ export function useSMSSync(onSyncComplete?: (count: number) => void) {
           }
         } catch {}
 
+        emitDataUpdated('money');
+        syncKoraWidgetSnapshot().catch(() => {});
         if (onSyncComplete) onSyncComplete(totalCount);
       } else if (isManual) {
         toast.success('All transactions are up to date');
@@ -579,10 +592,69 @@ export function useSMSSync(onSyncComplete?: (count: number) => void) {
     }
   }, [onSyncComplete]);
 
-  // Sync on app open only after disclosure has been acknowledged
+  // One-click shared UPI receipt OCR logger (GPay / PhonePe / Paytm / BHIM screenshots or text)
+  const handledShareHashesRef = useRef<Set<string>>(new Set());
+
+  const processSharedReceipt = useCallback(async (payload: any) => {
+    if (!payload) return;
+    if (!isAuthenticated()) return;
+    const shareHash = typeof payload.shareHash === 'string' ? payload.shareHash : '';
+    if (shareHash && handledShareHashesRef.current.has(shareHash)) return;
+    if (shareHash) handledShareHashesRef.current.add(shareHash);
+
+    const ocrText = typeof payload.ocrText === 'string' ? payload.ocrText : '';
+    const sharedText = typeof payload.sharedText === 'string' ? payload.sharedText : '';
+    const ts = typeof payload.timestamp === 'number' && payload.timestamp > 0 ? payload.timestamp : Date.now();
+
+    const parsed = parseUpiReceiptText(ocrText, sharedText, ts);
+    if (!parsed) {
+      toast.error('Could not detect amount on that receipt. Try sharing a clearer UPI screenshot.');
+      return;
+    }
+    if (parsed.status === 'failed') {
+      toast('Skipped failed or declined payment receipt.');
+      return;
+    }
+    if (!parsed.amount || !parsed.merchant) return;
+
+    try {
+      const res = await syncTransactions([
+        {
+          amount: parsed.amount,
+          merchant: parsed.merchant,
+          date: parsed.date,
+          type: parsed.type,
+          hash: parsed.receiptHash,
+          rawBody: parsed.rawText,
+          source: 'receipt_share',
+          timestampMs: parsed.timestampMs,
+        },
+      ]);
+      const total = res.syncedCredits + res.syncedDebits;
+      if (total > 0) {
+        soundFX.playChaChing();
+        const dir = parsed.type === 'credit' ? 'from' : 'to';
+        const catSuffix = res.lastCategory ? ` (${res.lastCategory})` : '';
+        toast.success(
+          `Logged ₹${parsed.amount.toLocaleString('en-IN')} ${dir} ${parsed.merchant}${catSuffix}`,
+          { duration: 4500 }
+        );
+        emitDataUpdated('money');
+        syncKoraWidgetSnapshot().catch(() => {});
+        if (onSyncComplete) onSyncComplete(total);
+      } else {
+        toast('This UPI payment is already logged.');
+      }
+    } catch (err) {
+      console.warn('Shared receipt log failed:', err);
+      toast.error('Could not log shared receipt.');
+    }
+  }, [onSyncComplete]);
+
+  // Sync automatically on app open once onboarding is complete
   useEffect(() => {
     const timer = setTimeout(() => {
-      if (typeof window !== 'undefined' && localStorage.getItem('lumina_sms_disclosure_seen') === 'true') {
+      if (typeof window !== 'undefined' && isAuthenticated()) {
         doSync(false);
       }
     }, 1200);
@@ -593,7 +665,7 @@ export function useSMSSync(onSyncComplete?: (count: number) => void) {
   // Background sync: re-sync every 15 minutes
   useEffect(() => {
     const interval = setInterval(() => {
-      if (typeof window !== 'undefined' && localStorage.getItem('lumina_sms_disclosure_seen') === 'true') {
+      if (typeof window !== 'undefined' && isAuthenticated()) {
         doSync(false);
       }
     }, 15 * 60 * 1000);
@@ -604,11 +676,7 @@ export function useSMSSync(onSyncComplete?: (count: number) => void) {
   // Sync when app comes back to foreground
   useEffect(() => {
     const handleVisibility = () => {
-      if (
-        document.visibilityState === 'visible' &&
-        typeof window !== 'undefined' &&
-        localStorage.getItem('lumina_sms_disclosure_seen') === 'true'
-      ) {
+      if (document.visibilityState === 'visible' && typeof window !== 'undefined' && isAuthenticated()) {
         doSync(false);
       }
     };
@@ -617,11 +685,24 @@ export function useSMSSync(onSyncComplete?: (count: number) => void) {
     return () => document.removeEventListener('visibilitychange', handleVisibility);
   }, [doSync]);
 
-  // Real-time automatic SMS & UPI Push Notification listeners (zero-click auto sync on message arrival)
+  // Real-time automatic SMS, UPI Push Notification, and 1-click Receipt Share listeners
   useEffect(() => {
     let smsHandle: any = null;
     let notifHandle: any = null;
+    let receiptHandle: any = null;
     let isCancelled = false;
+
+    const drainReceipt = async () => {
+      try {
+        const { Capacitor, registerPlugin } = await import('@capacitor/core');
+        if (!Capacitor.isNativePlatform()) return;
+        const NativeReceiptShare = registerPlugin<any>('NativeReceiptShare');
+        const res = await NativeReceiptShare.drainPendingReceipt();
+        if (!isCancelled && res?.receipt) {
+          await processSharedReceipt(res.receipt);
+        }
+      } catch {}
+    };
 
     (async () => {
       try {
@@ -640,29 +721,49 @@ export function useSMSSync(onSyncComplete?: (count: number) => void) {
               doSync(false);
             }
           });
+
+          const NativeReceiptShare = registerPlugin<any>('NativeReceiptShare');
+          receiptHandle = await NativeReceiptShare.addListener('receiptShared', (payload: any) => {
+            if (!isCancelled) {
+              processSharedReceipt(payload);
+            }
+          });
+
+          await drainReceipt();
         }
       } catch (err) {
         console.warn('Real-time auto-tracking listener setup:', err);
       }
     })();
 
+    const onVisReceipt = () => {
+      if (document.visibilityState === 'visible' && !isCancelled) {
+        drainReceipt();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisReceipt);
+
     return () => {
       isCancelled = true;
+      document.removeEventListener('visibilitychange', onVisReceipt);
       if (smsHandle && typeof smsHandle.remove === 'function') {
         smsHandle.remove();
       }
       if (notifHandle && typeof notifHandle.remove === 'function') {
         notifHandle.remove();
       }
+      if (receiptHandle && typeof receiptHandle.remove === 'function') {
+        receiptHandle.remove();
+      }
     };
-  }, [doSync]);
+  }, [doSync, processSharedReceipt]);
 
-  // Enable READ_SMS permission on fresh install without backfilling past SMS transactions
+  // Enable READ_SMS permission and anchor baseline to last 7 days so recent bank SMS sync immediately
   const enableSMSPermission = useCallback(async (): Promise<boolean> => {
     try {
       const { Capacitor, registerPlugin } = await import('@capacitor/core');
       if (!Capacitor.isNativePlatform()) {
-        localStorage.setItem(SMS_BASELINE_KEY, String(Date.now()));
+        localStorage.setItem(SMS_BASELINE_KEY, String(Date.now() - (7 * 24 * 60 * 60 * 1000)));
         return true;
       }
       const NativeSms = registerPlugin<any>('NativeSms');
@@ -675,7 +776,7 @@ export function useSMSSync(onSyncComplete?: (count: number) => void) {
         granted = true;
       }
       if (granted && !localStorage.getItem(SMS_BASELINE_KEY)) {
-        localStorage.setItem(SMS_BASELINE_KEY, String(Date.now()));
+        localStorage.setItem(SMS_BASELINE_KEY, String(Date.now() - (7 * 24 * 60 * 60 * 1000)));
       }
       return granted;
     } catch {

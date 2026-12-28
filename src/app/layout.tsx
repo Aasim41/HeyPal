@@ -4,6 +4,7 @@ import { Toaster } from 'react-hot-toast';
 import "./globals.css";
 import { GlobalBackHandler } from "@/components/GlobalBackHandler";
 import { KoraNotificationBootstrap } from "@/components/KoraNotificationBootstrap";
+import { HeyPalAutoExpenseSync } from "@/components/HeyPalAutoExpenseSync";
 import { KoraFocusProvider } from "@/components/KoraFocusProvider";
 import { BiometricLockGate } from "@/components/BiometricLockGate";
 
@@ -60,6 +61,7 @@ export default function RootLayout({
       <body className="antialiased bg-[#FAF6F1] text-[#3F2C21] min-h-screen overflow-x-hidden w-full">
         <GlobalBackHandler />
         <KoraNotificationBootstrap />
+        <HeyPalAutoExpenseSync />
         <KoraFocusProvider>
           <BiometricLockGate>
             <main className="w-full max-w-md mx-auto min-h-screen relative bg-[#FAF6F1] overflow-x-hidden shadow-[0_0_60px_rgba(122,84,59,0.08)]">

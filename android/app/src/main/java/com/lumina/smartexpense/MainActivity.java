@@ -28,7 +28,10 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(HeyPalNotifPlugin.class);
         registerPlugin(NativeUsageStatsPlugin.class);
         registerPlugin(HeyPalBiometricPlugin.class);
+        registerPlugin(NativeReceiptSharePlugin.class);
         super.onCreate(savedInstanceState);
+
+        HeyPalNotifPlugin.captureRouteIntent(getIntent());
 
         // Allow video playback without a user gesture (needed for live camera preview)
         if (getBridge() != null && getBridge().getWebView() != null) {
@@ -43,5 +46,6 @@ public class MainActivity extends BridgeActivity {
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
+        HeyPalNotifPlugin.captureRouteIntent(intent);
     }
 }

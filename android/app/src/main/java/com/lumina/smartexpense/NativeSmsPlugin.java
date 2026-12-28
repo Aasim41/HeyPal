@@ -59,6 +59,13 @@ public class NativeSmsPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void checkPermission(PluginCall call) {
+        JSObject ret = new JSObject();
+        ret.put("granted", getPermissionState("sms") == PermissionState.GRANTED);
+        call.resolve(ret);
+    }
+
+    @PluginMethod
     public void requestPermission(PluginCall call) {
         if (getPermissionState("sms") == PermissionState.GRANTED) {
             JSObject ret = new JSObject();

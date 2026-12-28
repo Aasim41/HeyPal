@@ -58,8 +58,10 @@ interface HeyPalNotifPluginInterface {
   drainPendingActions(): Promise<{ actions: Array<{ actionId: string; extra?: Record<string, any>; ts?: number }> }>;
   refreshWidgets(): Promise<void>;
   clearLaunchUrl(): Promise<void>;
+  consumePendingRoute(): Promise<{ route: string | null }>;
   isIgnoringBatteryOptimizations(): Promise<{ ignoring: boolean }>;
   openBatteryOptimizationSettings(): Promise<void>;
+  addListener(eventName: 'heypalRoute', listenerFunc: (event: { route?: string }) => void): Promise<{ remove: () => Promise<void> }>;
 }
 
 const HeyPalNotif = registerPlugin<HeyPalNotifPluginInterface>('HeyPalNotif');
@@ -69,6 +71,31 @@ export async function clearNativeLaunchUrl(): Promise<void> {
   try {
     await HeyPalNotif.clearLaunchUrl();
   } catch {}
+}
+
+export async function consumeNativePendingRoute(): Promise<string | null> {
+  if (!Capacitor.isNativePlatform()) return null;
+  try {
+    const res = await HeyPalNotif.consumePendingRoute();
+    return res?.route && typeof res.route === 'string' ? res.route : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function addNativeRouteListener(
+  onRoute: (route: string) => void
+): Promise<{ remove: () => Promise<void> } | null> {
+  if (!Capacitor.isNativePlatform()) return null;
+  try {
+    return await HeyPalNotif.addListener('heypalRoute', (ev) => {
+      if (ev?.route && typeof ev.route === 'string') {
+        onRoute(ev.route);
+      }
+    });
+  } catch {
+    return null;
+  }
 }
 
 function getTomorrowAtMs(hour: number, minute: number): number {
@@ -1020,8 +1047,29 @@ export async function scheduleMemoryFollowUpNotifications(): Promise<number> {
   return payload.length;
 }
 
+let isReschedulingAlarms = false;
+let queuedRescheduleProfile: DBKoraProfile | null = null;
+
 export async function rescheduleAllKoraNotifications(profile: DBKoraProfile): Promise<void> {
   if (!Capacitor.isNativePlatform()) return;
+  if (isReschedulingAlarms) {
+    queuedRescheduleProfile = profile;
+    return;
+  }
+  isReschedulingAlarms = true;
+  try {
+    await rescheduleAllKoraNotificationsInner(profile);
+  } finally {
+    isReschedulingAlarms = false;
+    const next = queuedRescheduleProfile;
+    queuedRescheduleProfile = null;
+    if (next) {
+      await rescheduleAllKoraNotifications(next).catch(() => {});
+    }
+  }
+}
+
+async function rescheduleAllKoraNotificationsInner(profile: DBKoraProfile): Promise<void> {
   await ensureKoraNotificationChannel();
 
   const state = await getKoraNotificationPermissionState();

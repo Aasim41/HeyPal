@@ -8,6 +8,9 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Color;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.Telephony;
@@ -119,21 +122,29 @@ public class SmsReceiver extends BroadcastReceiver {
         }
 
         Intent openAppIntent = new Intent(context, MainActivity.class);
-        openAppIntent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+        openAppIntent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        openAppIntent.putExtra(HeyPalNotifPlugin.EXTRA_HEYPAL_ROUTE, "/money/");
         PendingIntent pendingIntent = PendingIntent.getActivity(
-            context, 
-            0, 
-            openAppIntent, 
+            context,
+            TRANSACTION_NOTIFICATION_ID,
+            openAppIntent,
             PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
         );
 
+        int smallRes = context.getResources().getIdentifier("ic_stat_heypal", "drawable", context.getPackageName());
+        int largeRes = context.getResources().getIdentifier("heypal_notif_icon", "drawable", context.getPackageName());
         NotificationCompat.Builder builder = new NotificationCompat.Builder(context, CHANNEL_ID)
-                .setSmallIcon(android.R.drawable.ic_dialog_info) 
-                .setContentTitle("Smart Expense Tracked! 💰")
+                .setSmallIcon(smallRes != 0 ? smallRes : android.R.drawable.ic_dialog_info)
+                .setColor(Color.parseColor("#2A6B4F"))
+                .setContentTitle("HeyPal — Expense Tracked")
                 .setContentText("A new transaction was detected from your SMS.")
                 .setPriority(NotificationCompat.PRIORITY_DEFAULT)
                 .setContentIntent(pendingIntent)
                 .setAutoCancel(true);
+        if (largeRes != 0) {
+            Bitmap bmp = BitmapFactory.decodeResource(context.getResources(), largeRes);
+            if (bmp != null) builder.setLargeIcon(bmp);
+        }
 
         // Deterministic ID so multiple transactions update smoothly rather than stacking duplicate banners
         try {

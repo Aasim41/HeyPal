@@ -6,8 +6,10 @@ import { Capacitor } from '@capacitor/core';
 import { LocalNotifications } from '@capacitor/local-notifications';
 import { autoRecordTodaySleep, ensureKoraProfile } from '@/lib/koraStore';
 import {
+  addNativeRouteListener,
   checkDueWebReminders,
   clearNativeLaunchUrl,
+  consumeNativePendingRoute,
   drainSilentNotificationActions,
   ensureKoraNotificationChannel,
   getKoraNotificationPermissionState,
@@ -23,29 +25,41 @@ import { subscribeDataUpdated } from '@/lib/dataEvents';
 import { appNavigate, normalizeRoute } from '@/lib/utils';
 import toast from 'react-hot-toast';
 
-const SHORTCUT_ROUTES = ['/life/focus/', '/life/health/', '/life/reminders/', '/life/mind/', '/life/notes/', '/life/review/', '/play/', '/chat/', '/money/', '/life/tasks/', '/life/planner/'];
-const CONSUMED_LAUNCH_KEY = 'heypal_consumed_launch_url';
+const ALLOWED_ROUTES = [
+  '/life/focus/',
+  '/life/health/',
+  '/life/reminders/',
+  '/life/mind/',
+  '/life/notes/',
+  '/life/review/',
+  '/play/',
+  '/chat/',
+  '/money/',
+  '/life/tasks/',
+  '/life/planner/',
+];
 
-function routeFromDeepLink(url?: string | null, isLaunchUrl = false): void {
+function navigateToNotificationRoute(rawPath?: string | null): void {
+  if (!rawPath) return;
+  try {
+    const cleanInput = rawPath.trim();
+    const pathname = cleanInput.startsWith('http') ? new URL(cleanInput).pathname : cleanInput;
+    const matched = ALLOWED_ROUTES.find((r) => pathname.startsWith(r.replace(/\/$/, '')));
+    if (!matched) return;
+    const cur = normalizeRoute(window.location.pathname);
+    if (normalizeRoute(matched) !== cur) {
+      appNavigate(matched);
+    }
+  } catch {}
+}
+
+function routeFromExternalUrl(url?: string | null): void {
   if (!url) return;
   try {
-    // Always clear Android's cached launch Intent so Back / tab switches NEVER loop back here!
     if (Capacitor.isNativePlatform()) {
       clearNativeLaunchUrl().catch(() => {});
     }
-    if (isLaunchUrl) {
-      const prev = sessionStorage.getItem(CONSUMED_LAUNCH_KEY);
-      if (prev === url) return;
-      sessionStorage.setItem(CONSUMED_LAUNCH_KEY, url);
-    }
-    const parsed = new URL(url);
-    const matched = SHORTCUT_ROUTES.find((r) => parsed.pathname.startsWith(r.replace(/\/$/, '')));
-    if (matched) {
-      const cur = normalizeRoute(window.location.pathname);
-      if (normalizeRoute(matched) !== cur) {
-        appNavigate(matched);
-      }
-    }
+    navigateToNotificationRoute(url);
   } catch {}
 }
 
@@ -55,14 +69,19 @@ const PROMPTED_STEPS_KEY = 'heypal_steps_prompted_v1';
 /**
  * Keeps alarms, sleep-based personalized check-ins, automatic hardware step sync,
  * and the Android Widget synced across app launches and resumes.
+ * Notification body taps use a one-shot Intent extra (heypal_route) rather than ACTION_VIEW
+ * so Capacitor WebView history and tab navigation can never freeze or loop.
  */
 export function KoraNotificationBootstrap() {
   const firedRef = useRef<Set<string>>(new Set());
+  const isSyncingRef = useRef(false);
 
   useEffect(() => {
     let alive = true;
 
     const sync = async (allowOneTimePrompt = false) => {
+      if (isSyncingRef.current) return;
+      isSyncingRef.current = true;
       try {
         const profile = await ensureKoraProfile();
         if (!alive || !profile.onboardingCompleted) return;
@@ -70,6 +89,10 @@ export function KoraNotificationBootstrap() {
         // First commit any notification action buttons tapped silently while the app was closed
         if (Capacitor.isNativePlatform()) {
           await drainSilentNotificationActions();
+          const pendingRoute = await consumeNativePendingRoute();
+          if (pendingRoute) {
+            navigateToNotificationRoute(pendingRoute);
+          }
         }
 
         // Automatically record today's sleep from schedule / evening activity (no prompt or input)
@@ -111,6 +134,8 @@ export function KoraNotificationBootstrap() {
         await syncKoraWidgetSnapshot();
       } catch (err) {
         console.warn('KoraNotificationBootstrap sync failed:', err);
+      } finally {
+        isSyncingRef.current = false;
       }
     };
 
@@ -119,15 +144,18 @@ export function KoraNotificationBootstrap() {
     let appStateSub: any = null;
     let actionSub: any = null;
     let urlSub: any = null;
+    let routeSub: any = null;
     if (Capacitor.isNativePlatform()) {
-      CapApp.getLaunchUrl()
-        .then((res) => {
-          if (res?.url) routeFromDeepLink(res.url, true);
-        })
-        .catch(() => {});
+      // One-shot Intent extra route from HeyPal notifications & SMS alerts (no ACTION_VIEW hijack)
+      addNativeRouteListener((route) => {
+        navigateToNotificationRoute(route);
+      }).then((sub) => {
+        routeSub = sub;
+      }).catch(() => {});
 
+      // External / launcher shortcut deep links
       CapApp.addListener('appUrlOpen', ({ url }) => {
-        routeFromDeepLink(url, false);
+        routeFromExternalUrl(url);
       }).then((sub) => {
         urlSub = sub;
       }).catch(() => {});
@@ -148,17 +176,22 @@ export function KoraNotificationBootstrap() {
 
     // Quietly reschedule/suppress alerts whenever user logs water, mood, tasks, habits, meds, bills, or reminders
     let rescheduleTimer: number | null = null;
-    const unsubData = subscribeDataUpdated(() => {
+    const unsubData = subscribeDataUpdated((kind) => {
       if (!Capacitor.isNativePlatform() || !alive) return;
+      // Ignore self-triggered bursts while sync() is already running
+      if (isSyncingRef.current) return;
+      // Money-only updates (SMS / receipt sync) don't need full alarm rescheduling every time
+      if (kind === 'money') return;
       if (rescheduleTimer) window.clearTimeout(rescheduleTimer);
       rescheduleTimer = window.setTimeout(async () => {
+        if (isSyncingRef.current || !alive) return;
         try {
           const p = await ensureKoraProfile();
           if (p.onboardingCompleted && alive) {
             await rescheduleAllKoraNotifications(p);
           }
         } catch {}
-      }, 650);
+      }, 1500);
     });
 
     const ticker = window.setInterval(async () => {
@@ -177,6 +210,7 @@ export function KoraNotificationBootstrap() {
       if (appStateSub?.remove) appStateSub.remove().catch(() => {});
       if (actionSub?.remove) actionSub.remove().catch(() => {});
       if (urlSub?.remove) urlSub.remove().catch(() => {});
+      if (routeSub?.remove) routeSub.remove().catch(() => {});
     };
   }, []);
 

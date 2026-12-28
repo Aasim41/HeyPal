@@ -31,6 +31,18 @@
                 <data android:scheme="com.heypal.app" android:host="login-callback" />
             </intent-filter>
 
+            <!-- One-click UPI receipt share from GPay / PhonePe / Paytm / BHIM -->
+            <intent-filter android:label="Log in HeyPal">
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+            </intent-filter>
+            <intent-filter android:label="Log in HeyPal">
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+
             <!-- Android App Shortcuts (Long-press home screen launcher icon) -->
             <meta-data
                 android:name="android.app.shortcuts"

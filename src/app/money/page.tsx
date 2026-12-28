@@ -11,6 +11,7 @@ import {
   Check,
   X,
   Receipt,
+  RefreshCw,
 } from 'lucide-react';
 import { BottomNav } from '@/components/BottomNav';
 import { CircularProgress } from '@/components/CircularProgress';
@@ -25,6 +26,7 @@ import {
 } from '@/lib/koraStore';
 import { syncKoraWidgetSnapshot } from '@/lib/koraWidgetBridge';
 import { detectRecurringExpenses, type RecurringInsight } from '@/lib/recurringDetector';
+import { subscribeDataUpdated } from '@/lib/dataEvents';
 import { appNavigate } from '@/lib/utils';
 import toast from 'react-hot-toast';
 
@@ -108,12 +110,11 @@ export default function MoneyOverviewPage() {
 
   useEffect(() => {
     load();
-    const onRefresh = () => load();
-    window.addEventListener('lumina_refresh_data', onRefresh);
-    window.addEventListener('kora_profile_updated', onRefresh);
+    const unsub = subscribeDataUpdated((kind) => {
+      if (kind === 'money' || kind === 'all') load();
+    });
     return () => {
-      window.removeEventListener('lumina_refresh_data', onRefresh);
-      window.removeEventListener('kora_profile_updated', onRefresh);
+      unsub();
     };
   }, [load]);
 
@@ -146,9 +147,19 @@ export default function MoneyOverviewPage() {
         <section data-gsap="card" className="bg-[#21543E] text-white rounded-3xl p-5 space-y-4">
           <div className="flex items-center justify-between gap-3">
             <div className="min-w-0 flex-1 space-y-1">
-              <p className="text-[11px] font-bold uppercase tracking-wider text-[#B6DEC9] flex items-center gap-1.5">
-                <Wallet className="w-3.5 h-3.5" /> Safe to Spend Today
-              </p>
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-[#B6DEC9] flex items-center gap-1.5">
+                  <Wallet className="w-3.5 h-3.5" /> Safe to Spend Today
+                </p>
+                <button
+                  type="button"
+                  onClick={() => window.dispatchEvent(new Event('heypal:scan-sms'))}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#2E6E52] text-[#E6F4EC] text-[10px] font-semibold active:scale-95 transition-transform"
+                  aria-label="Scan SMS transactions"
+                >
+                  <RefreshCw className="w-3 h-3" /> Scan SMS
+                </button>
+              </div>
               <p className="font-display font-bold text-3xl leading-none tabular-nums truncate">
                 {cur}{safeLeftToday.toLocaleString()}
               </p>

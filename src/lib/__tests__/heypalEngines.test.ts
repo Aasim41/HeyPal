@@ -17,6 +17,7 @@ import { detectCrisis, isMinorUser } from '../koraSafety';
 import { computeCelestialPosition } from '@/components/DynamicSkyBanner';
 import { getAffinityTier, getPatAvailability, isCareTrioComplete } from '../buddyCare';
 import { getMoodAdaptation } from '../moodAdapt';
+import { extractUtrFromText, parseUpiReceiptText } from '../upiReceiptParser';
 import type { DBHabit, DBTransaction } from '../db';
 
 describe('Health & Unit Calculations (koraStore)', () => {
@@ -206,5 +207,41 @@ describe('Sky Arc, Buddy Care & Mood Adaptation', () => {
     expect(getMoodAdaptation(2).mode).toBe('gentle');
     expect(getMoodAdaptation(2).companionMood).toBe('calm');
     expect(getMoodAdaptation(2).primaryAction.href).toBe('/life/mind/');
+  });
+});
+
+describe('UPI Receipt Share Parser (upiReceiptParser)', () => {
+  it('parses GPay/PhonePe debit receipts with merchant and UTR', () => {
+    const ocr = [
+      'Paid to',
+      'Chai Point',
+      '₹245.50',
+      'Completed',
+      'UPI transaction ID',
+      '436281920145',
+    ].join('\n');
+    const parsed = parseUpiReceiptText(ocr, '', new Date('2026-12-28T10:00:00Z').getTime());
+    expect(parsed).not.toBeNull();
+    expect(parsed?.status).toBe('parsed');
+    expect(parsed?.type).toBe('debit');
+    expect(parsed?.amount).toBe(245.5);
+    expect(parsed?.merchant).toBe('Chai Point');
+    expect(parsed?.utr).toBe('436281920145');
+    expect(parsed?.receiptHash).toBe('utr_436281920145');
+  });
+
+  it('parses credit receipts and falls back to VPA handle when name is absent', () => {
+    const ocr = 'Received from\nrahul.sharma@okhdfcbank\nRs. 1,500\nUPI Ref No: 551122334455';
+    const parsed = parseUpiReceiptText(ocr, '', new Date('2026-12-28T10:00:00Z').getTime());
+    expect(parsed?.type).toBe('credit');
+    expect(parsed?.amount).toBe(1500);
+    expect(parsed?.merchant).toContain('Rahul');
+    expect(extractUtrFromText(ocr)).toBe('551122334455');
+  });
+
+  it('flags failed or declined payment screenshots so they are never logged', () => {
+    const ocr = 'Payment failed\n₹500\nTo: Swiggy\nUPI Ref: 998877665544';
+    const parsed = parseUpiReceiptText(ocr, '', Date.now());
+    expect(parsed?.status).toBe('failed');
   });
 });

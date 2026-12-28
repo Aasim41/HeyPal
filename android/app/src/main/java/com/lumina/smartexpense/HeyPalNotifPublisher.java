@@ -84,9 +84,9 @@ public class HeyPalNotifPublisher extends BroadcastReceiver {
 
         Intent openIntent = new Intent(context, MainActivity.class);
         openIntent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-        if (deepLink != null && !deepLink.isEmpty()) {
-            openIntent.setAction(Intent.ACTION_VIEW);
-            openIntent.setData(Uri.parse(deepLink));
+        String routePath = extractRoutePath(deepLink);
+        if (routePath != null && !routePath.isEmpty()) {
+            openIntent.putExtra(HeyPalNotifPlugin.EXTRA_HEYPAL_ROUTE, routePath);
         }
         int piFlags = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0);
         PendingIntent contentPi = PendingIntent.getActivity(context, id, openIntent, piFlags);
@@ -127,6 +127,19 @@ public class HeyPalNotifPublisher extends BroadcastReceiver {
             scheduleNext(context, intent, id, hour, minute, weekday);
         } else {
             removeSavedAlarm(context, id);
+        }
+    }
+
+    private static String extractRoutePath(String deepLink) {
+        if (deepLink == null || deepLink.trim().isEmpty()) return "";
+        String trimmed = deepLink.trim();
+        if (trimmed.startsWith("/")) return trimmed;
+        try {
+            Uri uri = Uri.parse(trimmed);
+            String path = uri.getPath();
+            return (path != null && !path.isEmpty()) ? path : "";
+        } catch (Exception ignored) {
+            return "";
         }
     }
 

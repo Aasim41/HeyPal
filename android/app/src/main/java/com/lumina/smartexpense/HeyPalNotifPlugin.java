@@ -24,6 +24,54 @@ import org.json.JSONObject;
  */
 @CapacitorPlugin(name = "HeyPalNotif")
 public class HeyPalNotifPlugin extends Plugin {
+    public static final String EXTRA_HEYPAL_ROUTE = "heypal_route";
+    private static volatile HeyPalNotifPlugin instance;
+    private static volatile String pendingRoute = null;
+
+    @Override
+    public void load() {
+        super.load();
+        instance = this;
+        Intent initial = getActivity() != null ? getActivity().getIntent() : null;
+        if (initial != null) {
+            captureRouteIntent(initial);
+        }
+    }
+
+    @Override
+    protected void handleOnNewIntent(Intent intent) {
+        super.handleOnNewIntent(intent);
+        if (intent != null) {
+            captureRouteIntent(intent);
+        }
+    }
+
+    public static synchronized void captureRouteIntent(Intent intent) {
+        if (intent == null) return;
+        if (!intent.hasExtra(EXTRA_HEYPAL_ROUTE)) return;
+        String route = intent.getStringExtra(EXTRA_HEYPAL_ROUTE);
+        intent.removeExtra(EXTRA_HEYPAL_ROUTE);
+        if (route == null || route.trim().isEmpty()) return;
+        String cleanRoute = route.trim();
+        pendingRoute = cleanRoute;
+        if (instance != null) {
+            JSObject payload = new JSObject();
+            payload.put("route", cleanRoute);
+            instance.notifyListeners("heypalRoute", payload);
+        }
+    }
+
+    @PluginMethod
+    public synchronized void consumePendingRoute(PluginCall call) {
+        JSObject ret = new JSObject();
+        if (pendingRoute != null && !pendingRoute.isEmpty()) {
+            ret.put("route", pendingRoute);
+            pendingRoute = null;
+        } else {
+            ret.put("route", JSObject.NULL);
+        }
+        call.resolve(ret);
+    }
 
     @PluginMethod
     public void scheduleSilent(PluginCall call) {
