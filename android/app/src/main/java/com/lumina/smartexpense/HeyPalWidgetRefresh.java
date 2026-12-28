@@ -19,9 +19,19 @@ public final class HeyPalWidgetRefresh {
 
     static PendingIntent createDeepLinkIntent(Context context, String uriStr, int requestCode) {
         Intent intent = new Intent(context, MainActivity.class);
-        intent.setAction(Intent.ACTION_VIEW);
-        intent.setData(Uri.parse(uriStr));
-        intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        String routePath = uriStr;
+        if (routePath != null && routePath.startsWith("http")) {
+            try {
+                String p = Uri.parse(routePath).getPath();
+                routePath = (p != null && !p.isEmpty()) ? p : "/";
+            } catch (Exception ignored) {
+                routePath = "/";
+            }
+        }
+        if (routePath != null && !routePath.isEmpty() && !"/".equals(routePath)) {
+            intent.putExtra(HeyPalNotifPlugin.EXTRA_HEYPAL_ROUTE, routePath);
+        }
         int flags = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0);
         return PendingIntent.getActivity(context, requestCode, intent, flags);
     }

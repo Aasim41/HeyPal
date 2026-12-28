@@ -92,10 +92,11 @@
         android:progressDrawable="@drawable/heypal_widget_progress_coffee"
         android:layout_marginTop="5dp" />
 
-    <Space
+    <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_weight="1" />
+        android:layout_weight="1"
+        android:orientation="vertical" />
 
     <!-- Action Pills -->
     <LinearLayout

@@ -6,7 +6,6 @@ import android.appwidget.AppWidgetProvider;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
-import android.net.Uri;
 import android.widget.RemoteViews;
 
 import org.json.JSONObject;
@@ -50,7 +49,7 @@ public class LuminaWidget extends AppWidgetProvider {
         views.setOnClickPendingIntent(R.id.widget_chat_button, HeyPalWidgetRefresh.createDeepLinkIntent(context, "https://localhost/chat/", 12));
 
         Intent mainIntent = new Intent(context, MainActivity.class);
-        mainIntent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        mainIntent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         PendingIntent mainPendingIntent = PendingIntent.getActivity(
             context,
             1,
@@ -60,19 +59,6 @@ public class LuminaWidget extends AppWidgetProvider {
         views.setOnClickPendingIntent(R.id.widget_root, mainPendingIntent);
 
         appWidgetManager.updateAppWidget(appWidgetId, views);
-    }
-
-    private static PendingIntent createShortcutIntent(Context context, String uriStr, int requestCode) {
-        Intent intent = new Intent(context, MainActivity.class);
-        intent.setAction(Intent.ACTION_VIEW);
-        intent.setData(Uri.parse(uriStr));
-        intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-        return PendingIntent.getActivity(
-            context,
-            requestCode,
-            intent,
-            PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
-        );
     }
 
     @Override
