@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Dumbbell,
   Flame,
@@ -9,10 +9,7 @@ import {
   Activity,
   Heart,
   Zap,
-  Timer,
   Play,
-  Pause,
-  RotateCcw,
   Plus,
   Trash2,
   Trophy,
@@ -20,7 +17,6 @@ import {
   Clock,
   Sparkles,
   Award,
-  Minus,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import confetti from 'canvas-confetti';
@@ -102,12 +98,6 @@ export default function WorkoutPage() {
   const [intensity, setIntensity] = useState<'light' | 'moderate' | 'intense'>('moderate');
   const [saving, setSaving] = useState(false);
 
-  // Standalone Radial Rest Timer state
-  const [restPreset, setRestPreset] = useState(60);
-  const [restSec, setRestSec] = useState(60);
-  const [restRunning, setRestRunning] = useState(false);
-  const restRef = useRef<number | null>(null);
-
   const scopeRef = useKoraGsapEntrance([loading, Boolean(profile?.workoutsEnabled)]);
 
   const load = useCallback(async () => {
@@ -134,29 +124,6 @@ export default function WorkoutPage() {
     return () => unsub();
   }, [load]);
 
-  useEffect(() => {
-    if (!restRunning) {
-      if (restRef.current) window.clearInterval(restRef.current);
-      restRef.current = null;
-      return;
-    }
-    restRef.current = window.setInterval(() => {
-      setRestSec((prev) => {
-        if (prev <= 4 && prev > 1) workoutAudio.countdownTick();
-        if (prev <= 1) {
-          workoutAudio.restDone();
-          setRestRunning(false);
-          toast.success('Rest complete — go!');
-          return restPreset;
-        }
-        return prev - 1;
-      });
-    }, 1000);
-    return () => {
-      if (restRef.current) window.clearInterval(restRef.current);
-    };
-  }, [restRunning, restPreset]);
-
   const today = todayISO();
   const weekly = useMemo(
     () => computeWeeklyWorkoutStats(workouts, profile?.workoutDaysPerWeek || 4, today),
@@ -173,8 +140,6 @@ export default function WorkoutPage() {
     () => estimateWorkoutCalories(type, durationMin, intensity, profile?.weightGoalKg || 68),
     [type, durationMin, intensity, profile?.weightGoalKg]
   );
-
-  const restPct = restPreset > 0 ? Math.max(0, Math.min(100, Math.round((restSec / restPreset) * 100))) : 0;
 
   const fireCelebrate = () => {
     try {
@@ -564,9 +529,11 @@ export default function WorkoutPage() {
         <AnimatePresence>
           {activeDeck && (
             <ActiveWorkoutDeck
+              key={activeDeck.id}
               template={activeDeck}
               weightKg={profile.weightGoalKg || 68}
               onCancel={() => setActiveDeck(null)}
+              onCustomExerciseAdded={setCustomExercises}
               onFinish={handleFinishDeck}
             />
           )}
@@ -604,92 +571,6 @@ export default function WorkoutPage() {
                 recovery={recovery}
                 onTrainMuscle={(tplId, label) => startTemplateById(tplId, label)}
               />
-
-              {/* Radial Rest Timer Widget */}
-              <div className="bg-white border border-[#C2DCD2] rounded-3xl p-4 space-y-3">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <Timer className="w-4 h-4 text-[#1D7A5F]" />
-                    <h3 className="text-sm font-bold text-[#0E2F26]">Radial Rest Timer</h3>
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => setRestSec((s) => Math.max(15, s - 15))}
-                      className="p-1.5 rounded-lg bg-[#EAF4F0] text-[#154C3D]"
-                      aria-label="Subtract 15 seconds"
-                    >
-                      <Minus className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setRestSec((s) => Math.min(300, s + 15))}
-                      className="p-1.5 rounded-lg bg-[#EAF4F0] text-[#154C3D]"
-                      aria-label="Add 15 seconds"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </div>
-
-                <div className="flex items-center justify-between gap-4">
-                  <CircularProgress
-                    value={restPct}
-                    size={86}
-                    strokeWidth={7}
-                    color={restRunning ? '#E27A46' : '#1D7A5F'}
-                    trackColor="#E4EFEA"
-                  >
-                    <span className="font-display font-bold text-lg text-[#0E2F26] tabular-nums">
-                      {Math.floor(restSec / 60)}:{String(restSec % 60).padStart(2, '0')}
-                    </span>
-                  </CircularProgress>
-
-                  <div className="flex-1 space-y-2">
-                    <div className="flex gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setRestRunning((r) => !r)}
-                        className="flex-1 py-2.5 rounded-xl bg-[#0E2F26] text-white text-xs font-bold flex items-center justify-center gap-1.5 active:scale-95 transition-transform"
-                      >
-                        {restRunning ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-                        {restRunning ? 'Pause' : 'Start'}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setRestRunning(false);
-                          setRestSec(restPreset);
-                        }}
-                        className="px-3 py-2.5 rounded-xl bg-[#EAF4F0] text-[#154C3D]"
-                        aria-label="Reset timer"
-                      >
-                        <RotateCcw className="w-4 h-4" />
-                      </button>
-                    </div>
-                    <div className="grid grid-cols-4 gap-1.5">
-                      {[30, 60, 90, 120].map((sec) => (
-                        <button
-                          key={sec}
-                          type="button"
-                          onClick={() => {
-                            setRestRunning(false);
-                            setRestPreset(sec);
-                            setRestSec(sec);
-                          }}
-                          className={`py-1 rounded-lg text-[10px] font-bold border ${
-                            restPreset === sec
-                              ? 'bg-[#1D7A5F] border-[#1D7A5F] text-white'
-                              : 'bg-[#F4FAF7] border-[#CEE2DA] text-[#1D7A5F]'
-                          }`}
-                        >
-                          {sec >= 60 ? `${sec / 60}m` : `${sec}s`}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-              </div>
             </motion.section>
           )}
 

@@ -16,24 +16,34 @@ import {
   X,
 } from 'lucide-react';
 import { CircularProgress } from '@/components/CircularProgress';
-import { ExerciseFormPlayer } from '@/components/life/ExerciseFormPlayer';
 import {
   estimateWorkoutCalories,
+  MUSCLE_GROUPS,
+  type MuscleGroupId,
   type WorkoutTemplate,
+  type WorkoutTemplateExercise,
 } from '@/lib/workoutStats';
 import {
   computeProgressiveOverload,
+  inferDemoKindFromMuscle,
+  loadCustomExercises,
   loadExerciseHistory,
+  saveCustomExercises,
   saveExerciseSetLogs,
+  toTemplateExercise,
+  type CustomExerciseItem,
   type ExerciseSetLog,
   type SetEffort,
 } from '@/lib/workoutAdaptive';
 import { workoutAudio } from '@/lib/workoutAudio';
+import { generateId, nowISO } from '@/lib/db';
+import toast from 'react-hot-toast';
 
 interface ActiveWorkoutDeckProps {
   template: WorkoutTemplate;
   weightKg: number;
   onCancel: () => void;
+  onCustomExerciseAdded?: (items: CustomExerciseItem[]) => void;
   onFinish: (result: {
     durationMin: number;
     caloriesEst: number;
@@ -57,9 +67,20 @@ export function ActiveWorkoutDeck({
   template,
   weightKg,
   onCancel,
+  onCustomExerciseAdded,
   onFinish,
 }: ActiveWorkoutDeckProps) {
-  const firstWork = template.exercises[0]?.workSec || 60;
+  const [exercises, setExercises] = useState<WorkoutTemplateExercise[]>(() => [...template.exercises]);
+  const [savedCustom, setSavedCustom] = useState<CustomExerciseItem[]>([]);
+  const [showAddEx, setShowAddEx] = useState(false);
+  const [newName, setNewName] = useState('');
+  const [newMuscle, setNewMuscle] = useState<MuscleGroupId>(template.muscles[0] || 'chest');
+  const [newSets, setNewSets] = useState(3);
+  const [newReps, setNewReps] = useState(10);
+  const [newWorkSec, setNewWorkSec] = useState(55);
+  const [newRestSec, setNewRestSec] = useState(60);
+
+  const firstWork = exercises[0]?.workSec || 60;
   const [exIdx, setExIdx] = useState(0);
   const [setIdx, setSetIdx] = useState(0);
   const [phase, setPhase] = useState<Phase>('ready');
@@ -76,17 +97,18 @@ export function ActiveWorkoutDeck({
 
   useEffect(() => {
     setHistoryLogs(loadExerciseHistory());
+    setSavedCustom(loadCustomExercises());
   }, []);
 
-  const totalSets = template.exercises.reduce((s, e) => s + e.setCount, 0);
+  const totalSets = exercises.reduce((s, e) => s + e.setCount, 0);
   const completedSets = Object.values(doneMap).filter(Boolean).length;
-  const curEx = template.exercises[exIdx] || template.exercises[0];
+  const curEx = exercises[exIdx] || exercises[0];
 
   const getNextPointer = (fromEx: number, fromSet: number): { nextEx: number; nextSet: number } | null => {
-    const ex = template.exercises[fromEx];
+    const ex = exercises[fromEx];
     if (!ex) return null;
     if (fromSet + 1 < ex.setCount) return { nextEx: fromEx, nextSet: fromSet + 1 };
-    if (fromEx + 1 < template.exercises.length) return { nextEx: fromEx + 1, nextSet: 0 };
+    if (fromEx + 1 < exercises.length) return { nextEx: fromEx + 1, nextSet: 0 };
     return null;
   };
 
@@ -162,7 +184,7 @@ export function ActiveWorkoutDeck({
       finishSession();
       return;
     }
-    const nextExObj = template.exercises[nxt.nextEx];
+    const nextExObj = exercises[nxt.nextEx];
     workoutAudio.restDone();
     setExIdx(nxt.nextEx);
     setSetIdx(nxt.nextSet);
@@ -202,8 +224,8 @@ export function ActiveWorkoutDeck({
   }, [phaseRemaining, running, phase]);
 
   const jumpToExercise = (idx: number) => {
-    const safeIdx = Math.max(0, Math.min(template.exercises.length - 1, idx));
-    const target = template.exercises[safeIdx];
+    const safeIdx = Math.max(0, Math.min(exercises.length - 1, idx));
+    const target = exercises[safeIdx];
     setExIdx(safeIdx);
     setSetIdx(0);
     setPhase('ready');
@@ -212,9 +234,52 @@ export function ActiveWorkoutDeck({
     setRunning(false);
   };
 
+  const handleAddSessionExercise = () => {
+    const trimmed = newName.trim();
+    if (!trimmed) {
+      toast.error('Enter an exercise name');
+      return;
+    }
+    const item: CustomExerciseItem = {
+      id: generateId(),
+      name: trimmed,
+      muscle: newMuscle,
+      setCount: Math.max(1, Math.min(8, newSets)),
+      targetReps: Math.max(1, Math.min(50, newReps)),
+      workSec: Math.max(15, Math.min(180, newWorkSec)),
+      restSec: Math.max(0, Math.min(240, newRestSec)),
+      demoKind: inferDemoKindFromMuscle(trimmed, newMuscle),
+      createdAt: nowISO(),
+    };
+    const nextEx = toTemplateExercise(item);
+    setExercises((prev) => [...prev, nextEx]);
+
+    // Also persist to My Exercises (avoid exact-name duplicates)
+    const exists = savedCustom.some((x) => x.name.trim().toLowerCase() === trimmed.toLowerCase());
+    if (!exists) {
+      const updated = [item, ...savedCustom];
+      setSavedCustom(updated);
+      saveCustomExercises(updated);
+      onCustomExerciseAdded?.(updated);
+    }
+
+    setNewName('');
+    setShowAddEx(false);
+    toast.success(`Added ${item.name} to session`);
+  };
+
+  const handleQuickAddSaved = (item: CustomExerciseItem) => {
+    setExercises((prev) => [...prev, toTemplateExercise(item)]);
+    toast.success(`Added ${item.name} to session`);
+  };
+
+  const availableSaved = savedCustom.filter(
+    (s) => !exercises.some((e) => e.name.trim().toLowerCase() === s.name.trim().toLowerCase())
+  );
+
   const nextPtr = getNextPointer(exIdx, setIdx);
   const upNextLabel = nextPtr
-    ? `${template.exercises[nextPtr.nextEx].name} · Set ${nextPtr.nextSet + 1}`
+    ? `${exercises[nextPtr.nextEx].name} · Set ${nextPtr.nextSet + 1}`
     : 'Finish Workout!';
 
   const ringPct = phaseTotalSec > 0 ? Math.max(0, Math.min(100, Math.round((phaseRemaining / phaseTotalSec) * 100))) : 0;
@@ -401,28 +466,20 @@ export function ActiveWorkoutDeck({
         </div>
       </div>
 
-      {/* Exercise Card with Calm 3-Phase Form Coach */}
+      {/* Exercise Card */}
       <AnimatePresence mode="wait">
         <motion.div
-          key={curEx.name}
+          key={`${curEx.name}-${exIdx}`}
           initial={{ opacity: 0, x: 14 }}
           animate={{ opacity: 1, x: 0 }}
           exit={{ opacity: 0, x: -14 }}
           transition={{ duration: 0.2 }}
-          className="space-y-2.5"
         >
-          <ExerciseFormPlayer
-            name={curEx.name}
-            demoKind={curEx.demoKind}
-            formCues={curEx.formCues}
-            paused={!running || phase !== 'work'}
-          />
-
           <div className="bg-white text-[#153B30] rounded-2xl p-3.5 space-y-2.5">
             <div className="flex items-start justify-between gap-2">
               <div>
                 <p className="text-[10px] font-bold uppercase text-[#568070]">
-                  Exercise {exIdx + 1} of {template.exercises.length}
+                  Exercise {exIdx + 1} of {exercises.length}
                 </p>
                 <h4 className="font-display font-bold text-base leading-tight">{curEx.name}</h4>
               </div>
@@ -534,8 +591,8 @@ export function ActiveWorkoutDeck({
               >
                 <ChevronLeft className="w-3.5 h-3.5" /> Prev
               </button>
-              <div className="flex gap-1.5">
-                {template.exercises.map((_, idx) => (
+              <div className="flex gap-1.5 flex-wrap justify-center">
+                {exercises.map((_, idx) => (
                   <button
                     key={idx}
                     type="button"
@@ -549,7 +606,7 @@ export function ActiveWorkoutDeck({
               </div>
               <button
                 type="button"
-                disabled={exIdx >= template.exercises.length - 1}
+                disabled={exIdx >= exercises.length - 1}
                 onClick={() => jumpToExercise(exIdx + 1)}
                 className="px-2.5 py-1 rounded-xl bg-[#EAF4F0] text-[#154C3D] text-[11px] font-bold flex items-center gap-0.5 disabled:opacity-35"
               >
@@ -559,6 +616,116 @@ export function ActiveWorkoutDeck({
           </div>
         </motion.div>
       </AnimatePresence>
+
+      {/* Add Exercise Mid-Session */}
+      <div className="space-y-2">
+        <button
+          type="button"
+          onClick={() => setShowAddEx((v) => !v)}
+          className="w-full py-2.5 rounded-2xl bg-[#164236] border border-[#2C6B57] text-[#7CE0B9] text-xs font-bold flex items-center justify-center gap-1.5 active:scale-[0.98]"
+        >
+          <Plus className="w-3.5 h-3.5" /> {showAddEx ? 'Close Add Exercise' : 'Add Exercise to Session'}
+        </button>
+
+        {showAddEx && (
+          <div className="rounded-2xl bg-[#102E25] border border-[#265D4B] p-3 space-y-2.5">
+            {availableSaved.length > 0 && (
+              <div className="space-y-1">
+                <p className="text-[10px] font-bold uppercase text-[#9ED4C1]">From My Exercises</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {availableSaved.slice(0, 6).map((s) => (
+                    <button
+                      key={s.id}
+                      type="button"
+                      onClick={() => handleQuickAddSaved(s)}
+                      className="px-2.5 py-1 rounded-full bg-[#1B4B3C] border border-[#3B7F69] text-[10px] font-bold text-[#DCF5EA]"
+                    >
+                      + {s.name}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <input
+              type="text"
+              value={newName}
+              onChange={(e) => setNewName(e.target.value)}
+              placeholder="New exercise (e.g. Cable Fly)"
+              className="w-full rounded-xl bg-white px-3 py-2 text-xs font-medium text-[#0E2F26] outline-none"
+            />
+            <div className="flex flex-wrap gap-1">
+              {MUSCLE_GROUPS.map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => setNewMuscle(m.id)}
+                  className={`px-2 py-1 rounded-lg text-[10px] font-bold border ${
+                    newMuscle === m.id
+                      ? 'bg-[#7CE0B9] border-[#7CE0B9] text-[#0E2F26]'
+                      : 'bg-[#173D31] border-[#2C6B57] text-[#CBECE0]'
+                  }`}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
+            <div className="grid grid-cols-4 gap-1.5 text-[10px] font-bold text-[#A9DAC9]">
+              <label className="space-y-0.5">
+                <span>Sets</span>
+                <input
+                  type="number"
+                  min={1}
+                  max={8}
+                  value={newSets}
+                  onChange={(e) => setNewSets(Number(e.target.value) || 3)}
+                  className="w-full rounded-lg bg-white px-2 py-1 text-xs text-[#0E2F26] outline-none"
+                />
+              </label>
+              <label className="space-y-0.5">
+                <span>Reps</span>
+                <input
+                  type="number"
+                  min={1}
+                  max={50}
+                  value={newReps}
+                  onChange={(e) => setNewReps(Number(e.target.value) || 10)}
+                  className="w-full rounded-lg bg-white px-2 py-1 text-xs text-[#0E2F26] outline-none"
+                />
+              </label>
+              <label className="space-y-0.5">
+                <span>Work(s)</span>
+                <input
+                  type="number"
+                  min={15}
+                  max={180}
+                  value={newWorkSec}
+                  onChange={(e) => setNewWorkSec(Number(e.target.value) || 55)}
+                  className="w-full rounded-lg bg-white px-2 py-1 text-xs text-[#0E2F26] outline-none"
+                />
+              </label>
+              <label className="space-y-0.5">
+                <span>Rest(s)</span>
+                <input
+                  type="number"
+                  min={0}
+                  max={240}
+                  value={newRestSec}
+                  onChange={(e) => setNewRestSec(Number(e.target.value) || 60)}
+                  className="w-full rounded-lg bg-white px-2 py-1 text-xs text-[#0E2F26] outline-none"
+                />
+              </label>
+            </div>
+            <button
+              type="button"
+              onClick={handleAddSessionExercise}
+              className="w-full py-2 rounded-xl bg-[#7CE0B9] text-[#0E2F26] text-xs font-bold"
+            >
+              Add to Session
+            </button>
+          </div>
+        )}
+      </div>
 
       {/* Finish Button */}
       <button
