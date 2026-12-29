@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import { BottomNav } from '@/components/BottomNav';
 import { KoraAvatar } from '@/components/KoraAvatar';
+import { PageSkeleton } from '@/components/ui/PageSkeleton';
 import { ClockTimePicker } from '@/components/ClockTimePicker';
 import { useKoraGsapEntrance } from '@/components/KoraGsapMotion';
 import { type DBKoraProfile, type FitnessGoal, type UserGender } from '@/lib/db';
@@ -226,9 +227,13 @@ export default function AccountPage() {
 
   if (!form) {
     return (
-      <div className="min-h-screen bg-[#FAF6F1] flex items-center justify-center">
-        <p className="text-sm font-medium text-[#8A6D57]">Loading...</p>
-      </div>
+      <PageSkeleton
+        bgClass="bg-[#FAF6F1]"
+        cardClass="bg-white border border-[#E5D7C8]"
+        barClass="bg-[#EAE0D5]"
+        heroHeightClass="h-32"
+        rows={5}
+      />
     );
   }
 

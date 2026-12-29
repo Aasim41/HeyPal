@@ -108,6 +108,27 @@ html, body {
   .no-scrollbar::-webkit-scrollbar {
     display: none;
   }
+
+  .heypal-page-enter {
+    animation: heypalPageEnter 180ms ease-out both;
+  }
+}
+
+@keyframes heypalPageEnter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .heypal-page-enter {
+    animation: none;
+  }
 }
 
 /* Custom Scrollbar */

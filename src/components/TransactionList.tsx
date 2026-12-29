@@ -1,6 +1,7 @@
 'use client';
 
 import { memo, useState, useMemo, useEffect, useCallback } from 'react';
+import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { formatCurrency, formatDate, getCategoryColor, isUnclearCategory, appNavigate } from '@/lib/utils';
 import {
   Trash2, X, Utensils, Film, ShoppingBag, Car, Zap, Home,
@@ -230,6 +231,7 @@ export function TransactionList({ transactions, onUpdate, onDelete, loading }: T
   const [filterType, setFilterType] = useState<'all' | 'debit' | 'credit'>('all');
   const [onlyUncategorized, setOnlyUncategorized] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const debouncedSearch = useDebouncedValue(searchQuery, 180);
   const [sortBy, setSortBy] = useState<'latest' | 'highest' | 'lowest'>('latest');
   const [dateRange, setDateRange] = useState<'all' | 'this_week' | 'this_month' | 'last_90_days'>('all');
   const [minAmount, setMinAmount] = useState('');
@@ -301,8 +303,8 @@ export function TransactionList({ transactions, onUpdate, onDelete, loading }: T
       if (!isNaN(minVal) && t.amount < minVal) return false;
       if (!isNaN(maxVal) && t.amount > maxVal) return false;
 
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase().trim();
+      if (debouncedSearch.trim()) {
+        const q = debouncedSearch.toLowerCase().trim();
         const mClean = (t.merchant_clean || '').toLowerCase();
         const cat = (t.category || '').toLowerCase();
         const amt = String(t.amount);
@@ -323,11 +325,11 @@ export function TransactionList({ transactions, onUpdate, onDelete, loading }: T
     }
 
     return result;
-  }, [transactions, filterType, onlyUncategorized, searchQuery, sortBy, dateRange, minAmount, maxAmount]);
+  }, [transactions, filterType, onlyUncategorized, debouncedSearch, sortBy, dateRange, minAmount, maxAmount]);
 
   useEffect(() => {
     setVisibleLimit(PAGE_SIZE);
-  }, [filterType, onlyUncategorized, searchQuery, sortBy, dateRange, minAmount, maxAmount]);
+  }, [filterType, onlyUncategorized, debouncedSearch, sortBy, dateRange, minAmount, maxAmount]);
 
   const recurringTxIds = useMemo(() => detectRecurringExpenses(transactions).recurringTxIds, [transactions]);
 

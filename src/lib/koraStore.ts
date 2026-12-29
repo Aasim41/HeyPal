@@ -1074,15 +1074,16 @@ export interface MoneySnapshot {
 let _moneySnapCache: { data: MoneySnapshot; ts: number; day: string } | null = null;
 let _moneySnapListenersAttached = false;
 
+export function invalidateMoneySnapshotCache(): void {
+  _moneySnapCache = null;
+}
+
 function ensureMoneyCacheInvalidator(): void {
   if (_moneySnapListenersAttached || typeof window === 'undefined') return;
   _moneySnapListenersAttached = true;
-  const clear = () => {
-    _moneySnapCache = null;
-  };
-  window.addEventListener('heypal:data-updated', clear);
-  window.addEventListener('lumina_refresh_data', clear);
-  window.addEventListener('kora_profile_updated', clear);
+  window.addEventListener('heypal:data-updated', invalidateMoneySnapshotCache);
+  window.addEventListener('lumina_refresh_data', invalidateMoneySnapshotCache);
+  window.addEventListener('kora_profile_updated', invalidateMoneySnapshotCache);
 }
 
 export async function getMoneySnapshot(): Promise<MoneySnapshot> {

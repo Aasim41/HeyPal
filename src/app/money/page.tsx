@@ -15,6 +15,8 @@ import {
 } from 'lucide-react';
 import { BottomNav } from '@/components/BottomNav';
 import { CircularProgress } from '@/components/CircularProgress';
+import { PageSkeleton } from '@/components/ui/PageSkeleton';
+import { EmptyState } from '@/components/ui/EmptyState';
 import { useKoraGsapEntrance } from '@/components/KoraGsapMotion';
 import { db, type DBTransaction } from '@/lib/db';
 import {
@@ -128,9 +130,13 @@ export default function MoneyOverviewPage() {
 
   if (!snap) {
     return (
-      <div className="min-h-screen bg-[#E5F1EA] flex items-center justify-center text-sm font-medium text-[#2A6B4F]">
-        Loading Money...
-      </div>
+      <PageSkeleton
+        bgClass="bg-[#E5F1EA]"
+        cardClass="bg-white border border-[#C5DEC9]"
+        barClass="bg-[#D5E6DC]"
+        heroHeightClass="h-52"
+        rows={3}
+      />
     );
   }
 
@@ -141,7 +147,7 @@ export default function MoneyOverviewPage() {
   const overBudget = snap.monthlyBudget > 0 && snap.monthSpent > snap.monthlyBudget;
 
   return (
-    <div ref={scopeRef} className="min-h-screen bg-[#E5F1EA] text-[#1A382B] pb-28">
+    <div ref={scopeRef} className="min-h-screen bg-[#E5F1EA] text-[#1A382B] pb-28 heypal-page-enter">
       <main className="px-4 pt-4 space-y-3.5">
         {/* Safe-to-Spend Hero Card */}
         <section data-gsap="card" className="bg-[#21543E] text-white rounded-3xl p-5 space-y-4">
@@ -306,9 +312,14 @@ export default function MoneyOverviewPage() {
           </div>
 
           {recentTx.length === 0 ? (
-            <p className="text-xs text-[#4B6E5C] py-4 text-center">
-              No expenses yet. Tap Add Expense above or log one in Chat.
-            </p>
+            <EmptyState
+              icon={Receipt}
+              tone="sage"
+              title="No expenses yet"
+              description="Share a UPI receipt from GPay/PhonePe, scan SMS, or tap Add Expense to start tracking."
+              actionLabel="Add Expense"
+              onAction={() => window.dispatchEvent(new CustomEvent('lumina_open_add_expense'))}
+            />
           ) : (
             <div className="divide-y divide-[#E8F1EC]">
               {recentTx.map((tx) => {

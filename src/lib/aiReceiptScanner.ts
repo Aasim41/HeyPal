@@ -1,4 +1,8 @@
 import { db } from './db';
+import { CircuitBreaker, fetchWithTimeout } from './resilience';
+import { logger } from './logger';
+
+const visionApiBreaker = new CircuitBreaker(3, 30_000);
 import { categorize } from './categorizer';
 
 export interface ScannedReceiptResult {
@@ -95,30 +99,37 @@ Return ONLY a valid JSON object matching this schema without any markdown, backt
   ]
 }`;
 
-    const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        model: 'llama-3.2-11b-vision-preview',
-        messages: [
-          { role: 'system', content: systemPrompt },
-          {
-            role: 'user',
-            content: [
-              { type: 'text', text: 'Extract receipt details into JSON format.' },
-              { type: 'image_url', image_url: { url: base64Image } },
-            ],
+    const res = await visionApiBreaker.execute(() =>
+      fetchWithTimeout(
+        'https://api.groq.com/openai/v1/chat/completions',
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${apiKey}`,
+            'Content-Type': 'application/json',
           },
-        ],
-        temperature: 0.1,
-        max_tokens: 1000,
-      }),
-    });
+          body: JSON.stringify({
+            model: 'llama-3.2-11b-vision-preview',
+            messages: [
+              { role: 'system', content: systemPrompt },
+              {
+                role: 'user',
+                content: [
+                  { type: 'text', text: 'Extract receipt details into JSON format.' },
+                  { type: 'image_url', image_url: { url: base64Image } },
+                ],
+              },
+            ],
+            temperature: 0.1,
+            max_tokens: 1000,
+          }),
+        },
+        12_000
+      )
+    );
 
     if (!res.ok) {
+      logger.warn('aiReceiptScanner', 'vision_http_error', { status: res.status });
       throw new Error(`Vision API error: ${res.statusText}`);
     }
 
