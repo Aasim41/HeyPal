@@ -17,6 +17,7 @@ public class LuminaWidget extends AppWidgetProvider {
         String koraJson = prefs.getString("kora_widget_data", null);
 
         String displayBudget = "₹0";
+        String displaySafeSubtitle = "Safe today";
         String displayWater = "0 L";
         String displaySteps = "0";
         String displayTask = "All tasks done";
@@ -26,6 +27,15 @@ public class LuminaWidget extends AppWidgetProvider {
             try {
                 JSONObject obj = new JSONObject(koraJson);
                 displayBudget = obj.optString("remainingBudget", "₹0");
+                String dailyLimit = obj.optString("dailySafeLimit", "");
+                String todaySpent = obj.optString("todaySpent", "₹0");
+                if (!dailyLimit.isEmpty() && !"₹0".equals(dailyLimit)) {
+                    displaySafeSubtitle = todaySpent + " / " + dailyLimit + " day";
+                } else if (!todaySpent.isEmpty() && !"₹0".equals(todaySpent)) {
+                    displaySafeSubtitle = todaySpent + " spent today";
+                } else {
+                    displaySafeSubtitle = "Safe today";
+                }
                 String waterL = obj.optString("waterMl", "");
                 displayWater = !waterL.isEmpty() ? waterL : obj.optString("waterText", "0%");
                 displaySteps = obj.optString("stepsText", "0");
@@ -40,6 +50,7 @@ public class LuminaWidget extends AppWidgetProvider {
         RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.lumina_widget);
         views.setTextViewText(R.id.widget_title, displayHeader);
         views.setTextViewText(R.id.widget_budget_text, displayBudget);
+        views.setTextViewText(R.id.widget_safe_subtitle, displaySafeSubtitle);
         views.setTextViewText(R.id.widget_streak_text, displayWater);
         views.setTextViewText(R.id.widget_steps_text, displaySteps);
         views.setTextViewText(R.id.widget_budget_label, displayTask);

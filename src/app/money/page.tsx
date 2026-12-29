@@ -165,8 +165,8 @@ export default function MoneyOverviewPage() {
               </p>
               <p className="text-xs text-[#CBE8D8]">
                 {snap.dailySafeLimit > 0
-                  ? `${cur}${snap.todaySpent.toLocaleString()} spent of ${cur}${snap.dailySafeLimit.toLocaleString()} daily limit`
-                  : 'Set a monthly budget to track daily limits'}
+                  ? `${cur}${snap.todaySpent.toLocaleString()} spent today · ${cur}${snap.dailySafeLimit.toLocaleString()}/day`
+                  : `${cur}${snap.todaySpent.toLocaleString()} spent today · Set budget for daily limit`}
               </p>
             </div>
 
@@ -180,6 +180,28 @@ export default function MoneyOverviewPage() {
               <span className="font-display font-bold text-sm text-white">{usedPct}%</span>
               <span className="text-[8px] font-bold uppercase text-[#CBE8D8]">Used</span>
             </CircularProgress>
+          </div>
+
+          {/* Live Daily Breakdown (recalculated after every transaction) */}
+          <div className="grid grid-cols-3 gap-2">
+            <div className="rounded-2xl bg-white/10 px-2.5 py-2">
+              <p className="text-[10px] font-semibold uppercase tracking-wide text-[#B6DEC9]">Per Day</p>
+              <p className="text-sm font-bold text-white tabular-nums mt-0.5">
+                {snap.dailySafeLimit > 0 ? `${cur}${snap.dailySafeLimit.toLocaleString()}` : '—'}
+              </p>
+            </div>
+            <div className="rounded-2xl bg-white/10 px-2.5 py-2">
+              <p className="text-[10px] font-semibold uppercase tracking-wide text-[#B6DEC9]">Spent Today</p>
+              <p className="text-sm font-bold text-white tabular-nums mt-0.5">
+                {cur}{snap.todaySpent.toLocaleString()}
+              </p>
+            </div>
+            <div className="rounded-2xl bg-white/10 px-2.5 py-2">
+              <p className="text-[10px] font-semibold uppercase tracking-wide text-[#B6DEC9]">Left Today</p>
+              <p className="text-sm font-bold text-[#9ADCB8] tabular-nums mt-0.5">
+                {snap.dailySafeLimit > 0 ? `${cur}${safeLeftToday.toLocaleString()}` : '—'}
+              </p>
+            </div>
           </div>
 
           {/* Monthly Budget Summary + Inline Edit */}

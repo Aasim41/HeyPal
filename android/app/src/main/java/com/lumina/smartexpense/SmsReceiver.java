@@ -66,9 +66,17 @@ public class SmsReceiver extends BroadcastReceiver {
 
                         NativeSmsPlugin.onSmsReceived(messageBody, sender);
 
-                        // Only show system tray notification if app is not actively open in foreground
+                        // Parse, deduplicate cross-source, update daily safe-to-spend & widgets, and notify cleanly
                         if (!NativeSmsPlugin.isForeground()) {
-                            sendNotification(context);
+                            HeyPalExpenseLedger.RecordResult rec = HeyPalExpenseLedger.recordBankMessage(
+                                context,
+                                "auto_sms",
+                                messageBody,
+                                System.currentTimeMillis()
+                            );
+                            if (rec == null) {
+                                sendNotification(context);
+                            }
                         }
                     }
                 }
@@ -91,7 +99,15 @@ public class SmsReceiver extends BroadcastReceiver {
                                     NativeSmsPlugin.onSmsReceived(body, sender);
 
                                     if (!NativeSmsPlugin.isForeground()) {
-                                        sendNotification(context);
+                                        HeyPalExpenseLedger.RecordResult rec = HeyPalExpenseLedger.recordBankMessage(
+                                            context,
+                                            "auto_sms",
+                                            body,
+                                            System.currentTimeMillis()
+                                        );
+                                        if (rec == null) {
+                                            sendNotification(context);
+                                        }
                                     }
                                     break;
                                 }

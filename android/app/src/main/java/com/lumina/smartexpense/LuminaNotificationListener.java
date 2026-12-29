@@ -123,6 +123,14 @@ public class LuminaNotificationListener extends NotificationListenerService {
             // Buffer natively in case WebView is closed/killed
             persistPendingNotification(getApplicationContext(), payload);
 
+            // Update shared cross-source dedup ledger, daily safe-to-spend & widgets immediately in background
+            HeyPalExpenseLedger.recordBankMessage(
+                getApplicationContext(),
+                "auto_notification",
+                combined,
+                postTime
+            );
+
             // Notify active Capacitor JS bridge if running
             NativeNotificationPlugin.onNotificationCaptured(pkg, title, body, postTime);
         } catch (Exception ignored) {

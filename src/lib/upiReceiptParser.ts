@@ -19,12 +19,16 @@ const UTR_PATTERNS = [
   /\bUPI[:/-]([0-9]{10,16})\b/i,
 ];
 
+// Handles real ₹ plus common Google ML Kit Latin OCR misreads (?, €, £, ¥, §, •, *, ~, Z, R, F, T, t, I)
 const CURRENCY_AMOUNT_PATTERNS = [
-  /(?:₹|rs\.?|re\.?|inr\.?)\s*([0-9,]+(?:\.[0-9]{1,2})?)/i,
-  /(?:you\s+paid|paid|sent|received|amount|total)\s*[:=-]?\s*(?:₹|rs\.?|re\.?|inr\.?)?\s*([0-9,]+(?:\.[0-9]{1,2})?)\b/i,
+  /(?:₹|rs\.?|re\.?|inr\.?|\?|€|£|¥|§)\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)/i,
+  /(?:you\s+paid|paid|sent|received|amount|total|debited|credited)\s*[:=-]?\s*(?:₹|rs\.?|re\.?|inr\.?|\?|€|£|¥|§|•|\*|~)?\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)\b/i,
 ];
 
-const IGNORE_MERCHANT_LINE = /^(?:to|from|paid\s+to|received\s+from|paying|completed|successful|payment\s+successful|transaction\s+successful|paid\s+successfully|debited\s+from|credited\s+to|upi\s+transaction\s+id|google\s+transaction\s+id|transaction\s+id|utr|ref.*|banking\s+name.*|powered\s+by.*|share.*|check\s+balance|split\s+expense|pay\s+again|done)$/i;
+const HERO_LINE_PATTERN = /^(?:₹|rs\.?|re\.?|inr\.?|\?|€|£|¥|§|•|\*|~|\||[ZRFTtI])?\s*([0-9]{1,6}(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)$/i;
+const IGNORE_AMOUNT_LINE = /\b(?:utr|ref|txn|transaction|id|bal|balance|otp|phone|mobile|time|am|pm|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|202[0-9]|203[0-5])\b/i;
+
+const IGNORE_MERCHANT_LINE = /^(?:to|from|paid\s+to|sent\s+to|received\s+from|paying|completed|successful|payment\s+successful|transaction\s+successful|paid\s+successfully|debited\s+from|credited\s+to|upi\s+transaction\s+id|google\s+transaction\s+id|transaction\s+id|utr|ref.*|banking\s+name.*|verified\s+name.*|powered\s+by.*|share.*|check\s+balance|split\s+expense|pay\s+again|done|view\s+details|send\s+again)$/i;
 
 export function extractUtrFromText(text: string): string | undefined {
   if (!text) return undefined;
@@ -49,38 +53,60 @@ function hashReceipt(seed: string): string {
   return `rcpt_${Math.abs(hash).toString(36)}`;
 }
 
-function parseReceiptAmount(lines: string[], fullText: string): number | null {
-  // 1. Explicit currency symbol anywhere in text (skip balance/limit/cashback offers)
+export function parseAmountToken(raw: string): number | null {
+  if (!raw) return null;
+  const cleaned = raw.replace(/,/g, '').trim();
+  const intPart = cleaned.includes('.') ? cleaned.slice(0, cleaned.indexOf('.')) : cleaned;
+  if (intPart.length > 6) return null;
+  const val = parseFloat(cleaned);
+  if (isNaN(val) || val <= 0 || val >= 500000) return null;
+  if (!cleaned.includes('.') && /^\d{4}$/.test(cleaned) && val >= 2020 && val <= 2035) return null;
+  return val;
+}
+
+function parseReceiptAmount(lines: string[], fullText: string, heroAmount?: number | null): number | null {
+  // 1. Explicit currency symbol (or ML Kit misread ₹ glyph) anywhere in text (skip balance/limit/cashback offers)
   const sanitized = fullText
     .replace(/(?:avl\.?|available|closing|updated)\s*(?:a\/c\s*)?bal(?:ance)?[:\s-]*(?:rs\.?|inr\.?|₹)?\s*[0-9,]+(?:\.[0-9]{1,2})?/gi, ' ')
-    .replace(/\b(?:win|upto|up\s*to|cashback)\s*(?:₹|rs\.?)?\s*[0-9,]+/gi, ' ');
+    .replace(/\b(?:win|upto|up\s*to|cashback|reward|scratch|limit)\s*(?:of\s*)?(?:₹|rs\.?|inr\.?)?\s*[0-9,]+(?:\.[0-9]{1,2})?/gi, ' ');
 
   for (const pat of CURRENCY_AMOUNT_PATTERNS) {
     const m = sanitized.match(pat);
     if (m && m[1]) {
-      const val = parseFloat(m[1].replace(/,/g, ''));
-      if (!isNaN(val) && val > 0 && val < 500000) {
-        return val;
-      }
+      const val = parseAmountToken(m[1]);
+      if (val) return val;
     }
   }
 
-  // 2. Fallback for ML Kit Latin OCR dropping or misreading ₹ as ? on the hero amount line
+  // 2. Visually largest (hero font-size) numeric line passed from native ML Kit bounding boxes
+  if (typeof heroAmount === 'number' && heroAmount > 0 && heroAmount < 500000) {
+    return heroAmount;
+  }
+
+  // 3. Fallback for standalone hero line near UPI context (handles Z150, F150, T150, ?150, 150.00, 1,250)
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i].trim();
-    const standalone = line.match(/^[₹?*•]?\s*([0-9]{1,6}(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)$/);
+    if (IGNORE_AMOUNT_LINE.test(line)) continue;
+    const standalone = line.match(HERO_LINE_PATTERN);
     if (!standalone) continue;
-    const rawNum = standalone[1].replace(/,/g, '');
-    const val = parseFloat(rawNum);
-    if (isNaN(val) || val <= 0 || val >= 500000) continue;
-    if (/^\d{4}$/.test(rawNum) && val >= 2020 && val <= 2035) continue;
+    const val = parseAmountToken(standalone[1]);
+    if (!val) continue;
 
     const prevLine = lines[i - 1] || '';
     const nextLine = lines[i + 1] || '';
     const nearContext = `${prevLine} ${nextLine}`;
-    if (/\b(?:paid|to|completed|successful|received|from|debited|@)\b/i.test(nearContext)) {
+    if (/\b(?:paid|to|completed|successful|received|from|debited|@|upi|bank)\b/i.test(nearContext) || standalone[1].includes('.')) {
       return val;
     }
+  }
+
+  // 4. Last resort: clean standalone hero-like numeric line anywhere on the receipt
+  for (const line of lines) {
+    if (IGNORE_AMOUNT_LINE.test(line)) continue;
+    const standalone = line.trim().match(HERO_LINE_PATTERN);
+    if (!standalone) continue;
+    const val = parseAmountToken(standalone[1]);
+    if (val) return val;
   }
 
   return null;
@@ -91,6 +117,7 @@ function cleanMerchantLine(raw: string): string {
     .replace(/^to[:\s-]+/i, '')
     .replace(/^from[:\s-]+/i, '')
     .replace(/^paid\s+to[:\s-]+/i, '')
+    .replace(/^sent\s+to[:\s-]+/i, '')
     .replace(/^received\s+from[:\s-]+/i, '')
     .replace(/\b(?:banking\s+name\s*[:=-]?|verified\s+name\s*[:=-]?)\b/gi, '')
     .replace(/\s+/g, ' ')
@@ -98,10 +125,9 @@ function cleanMerchantLine(raw: string): string {
 }
 
 function extractReceiptMerchant(lines: string[], fullText: string, type: 'debit' | 'credit'): string {
-  // 1. Multi-line patterns common on GPay / PhonePe / Paytm receipts: "Paid to\nChai Point" or "To: Chai Point"
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i].trim();
-    if (/^(?:paid\s+to|to|paying|received\s+from|from)[:\s]*$/i.test(line) && lines[i + 1]) {
+    if (/^(?:paid\s+to|sent\s+to|to|paying|received\s+from|from)[:\s]*$/i.test(line) && lines[i + 1]) {
       const candidate = cleanMerchantLine(lines[i + 1]);
       if (candidate.length >= 2 && !/^[₹0-9]/.test(candidate) && !IGNORE_MERCHANT_LINE.test(candidate) && !candidate.includes('@')) {
         return candidate.slice(0, 48);
@@ -110,7 +136,7 @@ function extractReceiptMerchant(lines: string[], fullText: string, type: 'debit'
     const inline = line.match(
       type === 'credit'
         ? /^(?:received\s+from|from)\s*[:=-]?\s*(.+)$/i
-        : /^(?:paid\s+to|to)\s*[:=-]?\s*(.+)$/i
+        : /^(?:paid\s+to|sent\s+to|to)\s*[:=-]?\s*(.+)$/i
     );
     if (inline && inline[1]) {
       const candidate = cleanMerchantLine(inline[1]);
@@ -125,7 +151,6 @@ function extractReceiptMerchant(lines: string[], fullText: string, type: 'debit'
     }
   }
 
-  // 2. Fallback: look for VPA handle name (e.g. "chaipoint@okicici" -> "Chaipoint")
   const vpaMatch = fullText.match(/\b([a-zA-Z][a-zA-Z0-9._-]{2,30})@[a-zA-Z]{2,15}\b/);
   if (vpaMatch && vpaMatch[1]) {
     const stem = vpaMatch[1].replace(/[._-]+/g, ' ').replace(/\bupi\b|\bpay\b/gi, '').trim();
@@ -140,10 +165,11 @@ function extractReceiptMerchant(lines: string[], fullText: string, type: 'debit'
 export function parseUpiReceiptText(
   ocrText: string,
   sharedText: string = '',
-  timestampMs: number = Date.now()
+  timestampMs: number = Date.now(),
+  heroAmount?: number | null
 ): ParsedReceiptShare | null {
   const fullText = [ocrText, sharedText].filter(Boolean).join('\n').trim();
-  if (!fullText) return null;
+  if (!fullText && !(typeof heroAmount === 'number' && heroAmount > 0)) return null;
 
   const date = toLocalDateStr(new Date(timestampMs));
   const utr = extractUtrFromText(fullText);
@@ -171,7 +197,7 @@ export function parseUpiReceiptText(
       ? 'credit'
       : 'debit';
 
-  const amount = parseReceiptAmount(lines, fullText);
+  const amount = parseReceiptAmount(lines, fullText, heroAmount);
   if (!amount) return null;
 
   const merchant = extractReceiptMerchant(lines, fullText, type);

@@ -1,7 +1,8 @@
 'use client';
 
+import { Capacitor, registerPlugin } from '@capacitor/core';
 import { Preferences } from '@capacitor/preferences';
-import { db, toLocalDateStr, todayISO } from './db';
+import { db, toLocalDateStr, toPaise, todayISO } from './db';
 import {
   computeLevelFromXp,
   ensureKoraProfile,
@@ -100,6 +101,8 @@ export async function syncKoraWidgetSnapshot(): Promise<void> {
       value: JSON.stringify({
         remainingBudget: `${money.currency}${remainingToday}`,
         todaySpent: `${money.currency}${money.todaySpent}`,
+        dailySafeLimit: money.dailySafeLimit > 0 ? `${money.currency}${money.dailySafeLimit}` : '',
+        monthSpent: `${money.currency}${money.monthSpent}`,
         waterText: `${waterPct}%`,
         waterMl: formatLitres(health.waterMl),
         waterMlNum: Math.round(health.waterMl || 0),
@@ -135,5 +138,34 @@ export async function syncKoraWidgetSnapshot(): Promise<void> {
     });
 
     await refreshNativeWidgets();
+
+    // Also keep the native background expense ledger synced with Dexie's exact math & dedup state
+    if (Capacitor.isNativePlatform()) {
+      try {
+        const NativeReceiptShare = registerPlugin<any>('NativeReceiptShare');
+        const allTx = await db.transactions.toArray().catch(() => []);
+        const recentEntries = allTx
+          .filter((t) => t.status !== 'cancelled' && !['SecretVault', 'SecretVault_Processed'].includes(t.category))
+          .sort((a, b) => (b.created_at || '').localeCompare(a.created_at || ''))
+          .slice(0, 120)
+          .map((t) => ({
+            hash: t.sms_hash || '',
+            utr: t.sms_hash && t.sms_hash.startsWith('utr_') ? t.sms_hash.slice(4) : '',
+            amountPaise: t.amount_paise ?? toPaise(t.amount),
+            type: t.type || 'debit',
+            merchant: t.merchant_clean || t.merchant_raw || '',
+            date: t.date || today,
+            tsMs: t.created_at ? Date.parse(t.created_at) || 0 : 0,
+            source: t.source || 'manual_entry',
+          }));
+        await NativeReceiptShare.syncBudgetState({
+          todaySpentPaise: Math.round(money.todaySpent * 100),
+          monthSpentPaise: Math.round(money.monthSpent * 100),
+          monthlyBudgetPaise: Math.round(money.monthlyBudget * 100),
+          currency: money.currency,
+          recentEntries,
+        });
+      } catch {}
+    }
   } catch {}
 }

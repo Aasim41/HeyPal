@@ -31,7 +31,23 @@
                 <data android:scheme="com.heypal.app" android:host="login-callback" />
             </intent-filter>
 
-            <!-- One-click UPI receipt share from GPay / PhonePe / Paytm / BHIM -->
+            <!-- Android App Shortcuts (Long-press home screen launcher icon) -->
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
+
+        </activity>
+
+        <!-- Invisible zero-UI Share target for UPI receipts (NEVER opens HeyPal) -->
+        <activity
+            android:name=".ReceiptShareActivity"
+            android:label="Log in HeyPal"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:launchMode="singleInstance"
+            android:exported="true">
             <intent-filter android:label="Log in HeyPal">
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -42,12 +58,6 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/plain" />
             </intent-filter>
-
-            <!-- Android App Shortcuts (Long-press home screen launcher icon) -->
-            <meta-data
-                android:name="android.app.shortcuts"
-                android:resource="@xml/shortcuts" />
-
         </activity>
 
         <!-- Fast Native ML Kit QR Scanner Activity -->

@@ -66,11 +66,14 @@
                 android:singleLine="true" />
 
             <TextView
+                android:id="@+id/widget_safe_subtitle"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="Safe today"
                 android:textColor="#5D7466"
-                android:textSize="10sp" />
+                android:textSize="10sp"
+                android:singleLine="true"
+                android:ellipsize="end" />
         </LinearLayout>
 
         <LinearLayout

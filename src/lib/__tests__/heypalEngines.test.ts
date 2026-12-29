@@ -244,4 +244,16 @@ describe('UPI Receipt Share Parser (upiReceiptParser)', () => {
     const parsed = parseUpiReceiptText(ocr, '', Date.now());
     expect(parsed?.status).toBe('failed');
   });
+
+  it('handles ML Kit Latin misreads of the ₹ symbol and hero bounding-box fallback', () => {
+    const zMisread = parseUpiReceiptText('Paid to\nZomato\nZ349\nCompleted', '', new Date('2026-12-29T10:00:00Z').getTime());
+    expect(zMisread?.amount).toBe(349);
+    expect(zMisread?.merchant).toBe('Zomato');
+
+    const qMisread = parseUpiReceiptText('Paid to\nBlinkit\n?185.50\nSuccessful', '', new Date('2026-12-29T10:00:00Z').getTime());
+    expect(qMisread?.amount).toBe(185.5);
+
+    const heroFallback = parseUpiReceiptText('Swiggy\nTransaction Complete\n2026', '', new Date('2026-12-29T10:00:00Z').getTime(), 420);
+    expect(heroFallback?.amount).toBe(420);
+  });
 });
