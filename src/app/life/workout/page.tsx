@@ -511,32 +511,56 @@ export default function WorkoutPage() {
               transition={{ duration: 0.18 }}
               className="space-y-2.5"
             >
-              {WORKOUT_TEMPLATES.map((tpl) => (
-                <button
-                  key={tpl.id}
-                  type="button"
-                  onClick={() => startTemplateById(tpl.id)}
-                  className="w-full bg-white border border-[#C2DCD2] rounded-3xl p-4 text-left flex items-center justify-between gap-3 active:scale-[0.99] transition-transform"
-                >
-                  <div className="space-y-1.5 min-w-0">
-                    <div className="flex items-center gap-2">
-                      <h3 className="text-sm font-bold text-[#0E2F26]">{tpl.name}</h3>
-                      <span className="px-2 py-0.5 rounded-full bg-[#EAF4F0] text-[#154C3D] text-[10px] font-bold">
-                        {tpl.durationMin}m
-                      </span>
-                      <span className="px-2 py-0.5 rounded-full bg-[#FBEAE2] text-[#9E4018] text-[10px] font-bold capitalize">
-                        {tpl.intensity}
-                      </span>
+              {WORKOUT_TEMPLATES.map((tpl) => {
+                const tplBurn = estimateWorkoutCalories(tpl.type, tpl.durationMin, tpl.intensity, profile.weightGoalKg || 68);
+                const pips = tpl.intensity === 'intense' ? 3 : tpl.intensity === 'moderate' ? 2 : 1;
+                return (
+                  <button
+                    key={tpl.id}
+                    type="button"
+                    onClick={() => startTemplateById(tpl.id)}
+                    className="w-full bg-white border border-[#C2DCD2] rounded-3xl p-4 text-left space-y-2.5 active:scale-[0.99] transition-transform"
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="space-y-1 min-w-0">
+                        <div className="flex items-center gap-2">
+                          <h3 className="font-display font-bold text-base text-[#0E2F26]">{tpl.name}</h3>
+                          <span className="px-2 py-0.5 rounded-full bg-[#EAF4F0] text-[#154C3D] text-[10px] font-bold">
+                            {tpl.durationMin}m
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-[#557B6D] truncate">
+                          {tpl.focus} · {tpl.exercises.length} exercises · ~{tplBurn} kcal
+                        </p>
+                      </div>
+                      <div className="w-9 h-9 rounded-full bg-[#0E2F26] text-[#7CE0B9] flex items-center justify-center shrink-0">
+                        <ChevronRight className="w-4 h-4" />
+                      </div>
                     </div>
-                    <p className="text-[11px] text-[#557B6D] truncate">
-                      {tpl.focus} · {tpl.exercises.length} exercises
-                    </p>
-                  </div>
-                  <div className="w-9 h-9 rounded-full bg-[#0E2F26] text-[#7CE0B9] flex items-center justify-center shrink-0">
-                    <ChevronRight className="w-4 h-4" />
-                  </div>
-                </button>
-              ))}
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex flex-wrap gap-1">
+                        {tpl.muscles.map((m) => (
+                          <span key={m} className="px-2 py-0.5 rounded-full bg-[#F2F7F5] border border-[#D4E6DF] text-[10px] font-bold capitalize text-[#2C5B4B]">
+                            {m}
+                          </span>
+                        ))}
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0" aria-label={`Intensity ${tpl.intensity}`}>
+                        {[1, 2, 3].map((idx) => (
+                          <span
+                            key={idx}
+                            className={`w-2.5 h-1.5 rounded-full ${
+                              idx <= pips
+                                ? pips === 3 ? 'bg-[#E27A46]' : 'bg-[#1D7A5F]'
+                                : 'bg-[#DCEAE4]'
+                            }`}
+                          />
+                        ))}
+                      </div>
+                    </div>
+                  </button>
+                );
+              })}
             </motion.section>
           )}
 

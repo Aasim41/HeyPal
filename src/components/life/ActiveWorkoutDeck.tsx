@@ -39,6 +39,8 @@ export function ActiveWorkoutDeck({
   const [elapsedSec, setElapsedSec] = useState(0);
   const [restRemaining, setRestRemaining] = useState(0);
   const [doneMap, setDoneMap] = useState<Record<string, boolean>>({});
+  const [weightsMap, setWeightsMap] = useState<Record<string, number>>({});
+  const [repsMap, setRepsMap] = useState<Record<string, number>>({});
 
   useEffect(() => {
     const id = window.setInterval(() => {
@@ -181,25 +183,63 @@ export function ActiveWorkoutDeck({
             </span>
           </div>
 
-          {/* Interactive Set Circles */}
-          <div className="flex flex-wrap gap-2">
+          {/* Interactive Set Log Rows (Weight kg + Reps + Tap to Complete) */}
+          <div className="space-y-1.5">
             {Array.from({ length: curEx.setCount }).map((_, sIdx) => {
-              const checked = Boolean(doneMap[`${stepIdx}_${sIdx}`]);
+              const key = `${stepIdx}_${sIdx}`;
+              const checked = Boolean(doneMap[key]);
+              const wt = weightsMap[key] ?? 20;
+              const rp = repsMap[key] ?? 10;
               return (
-                <motion.button
+                <div
                   key={sIdx}
-                  type="button"
-                  whileTap={{ scale: 0.88 }}
-                  onClick={() => toggleSet(stepIdx, sIdx, curEx.restSec)}
-                  className={`flex-1 min-w-[60px] py-2.5 rounded-xl border text-xs font-bold flex items-center justify-center gap-1 transition-colors ${
+                  className={`flex items-center gap-2 rounded-xl border px-2.5 py-2 transition-colors ${
                     checked
-                      ? 'bg-[#1D7A5F] border-[#1D7A5F] text-white'
-                      : 'bg-[#F4FAF7] border-[#C5DDD3] text-[#154C3D]'
+                      ? 'bg-[#E6F6EE] border-[#8AD6B5]'
+                      : 'bg-[#F4FAF7] border-[#D0E3DC]'
                   }`}
                 >
-                  {checked ? <Check className="w-3.5 h-3.5" /> : null}
-                  Set {sIdx + 1}
-                </motion.button>
+                  <span className="text-[11px] font-bold text-[#154C3D] w-10 shrink-0">
+                    Set {sIdx + 1}
+                  </span>
+                  <div className="flex items-center gap-1 flex-1">
+                    <input
+                      type="number"
+                      min={0}
+                      max={400}
+                      value={wt}
+                      onChange={(e) => setWeightsMap((p) => ({ ...p, [key]: Math.max(0, Number(e.target.value) || 0) }))}
+                      className="w-14 rounded-lg bg-white border border-[#C5DDD3] px-2 py-1 text-xs font-bold text-center text-[#0E2F26] outline-none"
+                      aria-label={`Set ${sIdx + 1} weight kg`}
+                    />
+                    <span className="text-[10px] font-semibold text-[#557B6D]">kg</span>
+                  </div>
+                  <div className="flex items-center gap-1 flex-1">
+                    <input
+                      type="number"
+                      min={1}
+                      max={100}
+                      value={rp}
+                      onChange={(e) => setRepsMap((p) => ({ ...p, [key]: Math.max(1, Number(e.target.value) || 1) }))}
+                      className="w-12 rounded-lg bg-white border border-[#C5DDD3] px-2 py-1 text-xs font-bold text-center text-[#0E2F26] outline-none"
+                      aria-label={`Set ${sIdx + 1} reps`}
+                    />
+                    <span className="text-[10px] font-semibold text-[#557B6D]">reps</span>
+                  </div>
+                  <motion.button
+                    type="button"
+                    whileTap={{ scale: 0.85 }}
+                    onClick={() => toggleSet(stepIdx, sIdx, curEx.restSec)}
+                    className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 transition-colors ${
+                      checked
+                        ? 'bg-[#1D7A5F] text-white'
+                        : 'bg-white border border-[#BBD6CB] text-[#5C8274]'
+                    }`}
+                    aria-label={`Complete set ${sIdx + 1}`}
+                  >
+                    <Check className="w-4 h-4" />
+                  </motion.button>
+                </div>
               );
             })}
           </div>
