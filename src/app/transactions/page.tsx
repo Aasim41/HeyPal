@@ -102,8 +102,12 @@ export default function TransactionsPage() {
 
   return (
     <AuthGuard>
-      <div ref={pageRef} className="min-h-screen bg-[#000000] pb-24">
-        <header className="gsap-header px-5 pb-5 pt-14 safe-pt sticky top-0 z-20 bg-[#000000] border-b border-white/[0.06] flex justify-between items-center">
+      <div
+        ref={pageRef}
+        className="min-h-screen bg-[#000000] pb-24"
+        style={{ paddingTop: 'calc(env(safe-area-inset-top, 0px) + 56px)' }}
+      >
+        <header className="gsap-header px-4 py-3.5 bg-[#000000] border-b border-white/[0.06] flex justify-between items-center">
           <div className="flex items-center gap-3">
             <button
               onClick={() => appBack('/')}

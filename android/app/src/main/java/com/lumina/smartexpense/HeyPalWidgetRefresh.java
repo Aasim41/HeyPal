@@ -76,6 +76,11 @@ public final class HeyPalWidgetRefresh {
             for (int id : companionIds) {
                 HeyPalCompanionWidget.updateAppWidget(context, mgr, id);
             }
+
+            int[] workoutIds = mgr.getAppWidgetIds(new ComponentName(context, HeyPalWorkoutWidget.class));
+            for (int id : workoutIds) {
+                HeyPalWorkoutWidget.updateAppWidget(context, mgr, id);
+            }
         } catch (Exception ignored) {
         }
     }

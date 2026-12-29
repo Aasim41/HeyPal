@@ -29,6 +29,7 @@ import toast from 'react-hot-toast';
 const ALLOWED_ROUTES = [
   '/life/focus/',
   '/life/health/',
+  '/life/workout/',
   '/life/reminders/',
   '/life/mind/',
   '/life/notes/',

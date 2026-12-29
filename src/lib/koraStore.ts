@@ -416,6 +416,8 @@ export function computePersonalizedPlan(input: {
   weightKg?: number;
   activityLevel?: 'sedentary' | 'light' | 'moderate' | 'active';
   fitnessGoal?: FitnessGoal;
+  workoutsEnabled?: boolean;
+  workoutDaysPerWeek?: number;
   waistCm?: number;
   lastPeriodStartDate?: string;
   cycleLengthDays?: number;
@@ -631,6 +633,7 @@ export async function ensureKoraProfile(): Promise<DBKoraProfile> {
   if (typeof window !== 'undefined' && merged.onboardingCompleted) {
     localStorage.setItem('kora_onboarding_done', 'true');
     localStorage.setItem('kora_goals', JSON.stringify(merged.primaryGoals));
+    localStorage.setItem('kora_workouts_enabled', merged.workoutsEnabled ? '1' : '0');
     localStorage.setItem('lumina_logged_in', 'true');
   }
 
@@ -682,8 +685,11 @@ export async function updateKoraProfile(patch: Partial<DBKoraProfile>): Promise<
   next.level = computeLevelFromXp(next.xp).level;
   await db.koraProfile.put(next);
 
-  if (typeof window !== 'undefined' && patch.primaryGoals) {
-    localStorage.setItem('kora_goals', JSON.stringify(next.primaryGoals));
+  if (typeof window !== 'undefined' && (patch.primaryGoals || patch.workoutsEnabled !== undefined)) {
+    if (patch.primaryGoals) localStorage.setItem('kora_goals', JSON.stringify(next.primaryGoals));
+    if (patch.workoutsEnabled !== undefined) {
+      localStorage.setItem('kora_workouts_enabled', next.workoutsEnabled ? '1' : '0');
+    }
     window.dispatchEvent(new CustomEvent('kora_profile_updated'));
   }
 
@@ -720,6 +726,8 @@ export interface CompleteOnboardingPayload {
   workEndTime?: string;
   invoiceReminderDay?: number;
   fitnessGoal?: FitnessGoal;
+  workoutsEnabled?: boolean;
+  workoutDaysPerWeek?: number;
   waistCm?: number;
   lastPeriodStartDate?: string;
   cycleLengthDays?: number;
@@ -758,6 +766,8 @@ export async function completeOnboarding(payload: CompleteOnboardingPayload): Pr
     workEndTime: payload.workEndTime,
     invoiceReminderDay: payload.invoiceReminderDay,
     fitnessGoal: payload.fitnessGoal || 'maintain',
+    workoutsEnabled: Boolean(payload.workoutsEnabled),
+    workoutDaysPerWeek: payload.workoutDaysPerWeek ? Math.max(1, Math.min(7, payload.workoutDaysPerWeek)) : 4,
     waistCm: payload.waistCm,
     lastPeriodStartDate: payload.gender === 'female' ? payload.lastPeriodStartDate : undefined,
     cycleLengthDays: payload.cycleLengthDays || 28,
@@ -832,6 +842,7 @@ const STARTER_HABIT_COLORS = ['#2A6B4F', '#3B628A', '#6B518A', '#B56338', '#1E75
   if (typeof window !== 'undefined') {
     localStorage.setItem('kora_onboarding_done', 'true');
     localStorage.setItem('kora_goals', JSON.stringify(profile.primaryGoals));
+    localStorage.setItem('kora_workouts_enabled', profile.workoutsEnabled ? '1' : '0');
     localStorage.setItem('lumina_logged_in', 'true');
     localStorage.setItem(
       'lumina_user',

@@ -179,6 +179,8 @@ export default function AccountPage() {
         workEndTime: form.occupation === 'working' || form.occupation === 'business' ? form.workEndTime : undefined,
         invoiceReminderDay: form.occupation === 'freelancer' ? Math.max(1, Math.min(28, Number(form.invoiceReminderDay) || 1)) : undefined,
         fitnessGoal: form.fitnessGoal || 'maintain',
+        workoutsEnabled: Boolean(form.workoutsEnabled),
+        workoutDaysPerWeek: Math.max(1, Math.min(7, Number(form.workoutDaysPerWeek) || 4)),
         waistCm: form.gender === 'male' && form.waistCm ? Math.max(40, Math.min(200, Number(form.waistCm))) : undefined,
         lastPeriodStartDate: form.gender === 'female' ? form.lastPeriodStartDate : undefined,
         companionName: form.companionName?.trim() || 'HeyPal',
@@ -374,6 +376,35 @@ export default function AccountPage() {
                     ))}
                   </div>
                 )}
+
+                {/* Dedicated Workout Tab Toggle */}
+                <div className="p-2.5 rounded-xl bg-[#EEF7F4] border border-[#C4DDD3] space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-[#154C3D]">Workout Tab</span>
+                    <button
+                      type="button"
+                      onClick={() => setForm({ ...form, workoutsEnabled: !form.workoutsEnabled })}
+                      className={`w-10 h-5 rounded-full p-0.5 transition-colors ${form.workoutsEnabled ? 'bg-[#1D7A5F]' : 'bg-[#C4D7CF]'}`}
+                      aria-label="Toggle Workout tab"
+                    >
+                      <div className={`w-4 h-4 rounded-full bg-white transition-transform ${form.workoutsEnabled ? 'translate-x-5' : ''}`} />
+                    </button>
+                  </div>
+                  {form.workoutsEnabled && (
+                    <div className="grid grid-cols-4 gap-1.5">
+                      {[3, 4, 5, 6].map((d) => (
+                        <button
+                          key={d}
+                          type="button"
+                          onClick={() => setForm({ ...form, workoutDaysPerWeek: d })}
+                          className={`py-1 rounded-lg text-[10px] font-bold border ${(form.workoutDaysPerWeek || 4) === d ? 'bg-[#1D7A5F] border-[#1D7A5F] text-white' : 'bg-white border-[#C4DDD3] text-[#1D7A5F]'}`}
+                        >
+                          {d}d/wk
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
 
                 {/* Optional life areas (Money is always built in) */}
                 <div className="pt-1 space-y-1.5">

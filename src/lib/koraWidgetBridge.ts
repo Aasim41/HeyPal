@@ -12,6 +12,7 @@ import {
   getTodayHealthLog,
 } from './koraStore';
 import { refreshNativeWidgets } from './koraNotifications';
+import { computeWeeklyWorkoutStats } from './workoutStats';
 
 function formatScreenCompact(min: number): string {
   const safe = Math.max(0, Math.round(min || 0));
@@ -32,15 +33,16 @@ function formatScreenCompact(min: number): string {
 export async function syncKoraWidgetSnapshot(): Promise<void> {
   try {
     const today = todayISO();
-    const [profile, money, health, openTask, habits, workouts, focusSessions] = await Promise.all([
+    const [profile, money, health, openTask, habits, allWorkouts, focusSessions] = await Promise.all([
       ensureKoraProfile(),
       getMoneySnapshot(),
       getTodayHealthLog(),
       db.tasks.filter((t) => !t.completed).first().catch(() => undefined),
       db.habits.toArray().catch(() => []),
-      db.workouts.where('date').equals(today).toArray().catch(() => []),
+      db.workouts.toArray().catch(() => []),
       db.focusSessions.toArray().catch(() => []),
     ]);
+    const workouts = allWorkouts.filter((w) => w.date === today);
 
     const remainingToday =
       money.dailySafeLimit > 0 ? Math.max(0, money.dailySafeLimit - money.todaySpent) : 0;
@@ -96,6 +98,8 @@ export async function syncKoraWidgetSnapshot(): Promise<void> {
           ? `Ready for ${pendingHabitNames[0]}?`
           : 'Ready for a calm focus session?';
 
+    const workoutStats = computeWeeklyWorkoutStats(allWorkouts, profile.workoutDaysPerWeek || 4, today);
+
     await Preferences.set({
       key: 'kora_widget_data',
       value: JSON.stringify({
@@ -133,6 +137,15 @@ export async function syncKoraWidgetSnapshot(): Promise<void> {
         bondText: `Bond: ${bond}%`,
         focusTodayText: `Focus: ${todayFocusMin}m`,
         companionHint,
+        // Workout widget
+        workoutsEnabled: Boolean(profile.workoutsEnabled),
+        workoutWeekText: `${workoutStats.doneDays}/${workoutStats.targetDays}`,
+        workoutWeekPct: workoutStats.pct,
+        workoutStreak: `${workoutStats.streakDays}d streak`,
+        workoutTodayText:
+          workoutStats.todayMin > 0
+            ? `Today: ${workoutStats.todayMin}m · ${workoutStats.todayCalories} kcal`
+            : `${workoutStats.totalMin}m this week`,
         updatedAt: new Date().toISOString(),
       }),
     });

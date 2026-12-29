@@ -147,8 +147,12 @@ export default function MoneyOverviewPage() {
   const overBudget = snap.monthlyBudget > 0 && snap.monthSpent > snap.monthlyBudget;
 
   return (
-    <div ref={scopeRef} className="min-h-screen bg-[#E5F1EA] text-[#1A382B] pb-28 heypal-page-enter">
-      <main className="px-4 pt-4 space-y-3.5">
+    <div
+      ref={scopeRef}
+      className="min-h-screen bg-[#E5F1EA] text-[#1A382B] pb-28 heypal-page-enter"
+      style={{ paddingTop: 'calc(env(safe-area-inset-top, 0px) + 54px)' }}
+    >
+      <main className="px-4 pt-3 space-y-3.5">
         {/* Safe-to-Spend Hero Card */}
         <section data-gsap="card" className="bg-[#21543E] text-white rounded-3xl p-5 space-y-4">
           <div className="flex items-center justify-between gap-3">

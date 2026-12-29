@@ -375,6 +375,8 @@ export interface DBKoraProfile {
   invoiceReminderDay?: number; // Freelancer monthly invoice reminder day (1..28)
   // Gender-specific health fields
   fitnessGoal?: FitnessGoal;   // Male / Other: lose | maintain | gain
+  workoutsEnabled?: boolean;   // Shows dedicated Workout tab & widget when true
+  workoutDaysPerWeek?: number; // Target workout days per week (1..7)
   waistCm?: number;            // Male optional/recommended waist-to-height metric
   lastPeriodStartDate?: string;// Female: YYYY-MM-DD for live cycle phase calculation
   primaryGoals: Array<'money' | 'health' | 'focus' | 'wellness'>;

@@ -16,6 +16,7 @@ import {
   ChevronRight,
 } from 'lucide-react';
 import { BottomNav } from '@/components/BottomNav';
+import { WorkoutSummaryWidget } from '@/components/life/WorkoutSummaryWidget';
 import { useKoraGsapEntrance } from '@/components/KoraGsapMotion';
 import { db, toLocalDateStr, type DBHabit } from '@/lib/db';
 import { computeLevelFromXp, ensureKoraProfile, formatLitres, formatTime12h, getTodayHealthLog } from '@/lib/koraStore';
@@ -245,6 +246,7 @@ export default function LifeHubPage() {
       </header>
 
       <main className="px-4 space-y-3.5">
+        <WorkoutSummaryWidget />
         {/* Compact Live Today Strip */}
         <section
           data-gsap="card"

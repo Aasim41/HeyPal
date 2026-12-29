@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import dynamic from 'next/dynamic';
 import { usePathname } from 'next/navigation';
-import { Home, Wallet, LayoutGrid, Award, Plus } from 'lucide-react';
+import { Home, Wallet, LayoutGrid, Award, Plus, Dumbbell } from 'lucide-react';
 import { appNavigate } from '@/lib/utils';
 import { createTransaction } from '@/lib/api';
 import { soundFX } from '@/lib/soundFx';
@@ -23,20 +23,23 @@ export function BottomNav() {
   const [quickInitialData, setQuickInitialData] = useState<any>(undefined);
   const [goals, setGoals] = useState<string[]>(['money', 'health', 'focus', 'wellness']);
 
-  // Keep BottomNav tabs synced strictly with user's onboarding checklist!
+  // Keep BottomNav tabs synced strictly with user's profile (including conditional Workout tab)
+  const [workoutsEnabled, setWorkoutsEnabled] = useState(false);
+
   useEffect(() => {
-    const readGoals = () => {
+    const readPrefs = () => {
       try {
         const raw = localStorage.getItem('kora_goals');
         if (raw) {
           const parsed = JSON.parse(raw);
           if (Array.isArray(parsed) && parsed.length > 0) setGoals(parsed);
         }
+        setWorkoutsEnabled(localStorage.getItem('kora_workouts_enabled') === '1');
       } catch {}
     };
-    readGoals();
-    window.addEventListener('kora_profile_updated', readGoals);
-    return () => window.removeEventListener('kora_profile_updated', readGoals);
+    readPrefs();
+    window.addEventListener('kora_profile_updated', readPrefs);
+    return () => window.removeEventListener('kora_profile_updated', readPrefs);
   }, []);
 
   useEffect(() => {
@@ -70,14 +73,19 @@ export function BottomNav() {
   };
 
   const navItems = useMemo(() => {
-    // Money is an automatic built-in feature of HeyPal (not an optional habit)
-    return [
+    const items = [
       { id: 'home', name: 'Home', href: '/kora/', icon: Home, activeColor: '#7A543B' },
       { id: 'money', name: 'Money', href: '/money/', icon: Wallet, activeColor: '#2A6B4F' },
-      { id: 'life', name: 'Life', href: '/life/', icon: LayoutGrid, activeColor: '#7A543B' },
-      { id: 'grow', name: 'Grow', href: '/play/', icon: Award, activeColor: '#7A543B' },
     ];
-  }, []);
+    if (workoutsEnabled) {
+      items.push({ id: 'workout', name: 'Workout', href: '/life/workout/', icon: Dumbbell, activeColor: '#1D7A5F' });
+    }
+    items.push(
+      { id: 'life', name: 'Life', href: '/life/', icon: LayoutGrid, activeColor: '#7A543B' },
+      { id: 'grow', name: 'Grow', href: '/play/', icon: Award, activeColor: '#7A543B' }
+    );
+    return items;
+  }, [workoutsEnabled]);
 
   const cleanPath = pathname.replace(/^\/+/, '').replace(/\/+$/, '').replace(/(^|\/)index\.html$/, '');
   const normalizedPath = cleanPath ? `/${cleanPath}` : '/';
@@ -93,6 +101,7 @@ export function BottomNav() {
   let activeId = 'home';
   if (normalizedPath === '/' || normalizedPath.startsWith('/kora') || normalizedPath.startsWith('/account') || normalizedPath.startsWith('/chat')) activeId = 'home';
   else if (isMoneyRoute) activeId = 'money';
+  else if (workoutsEnabled && normalizedPath.startsWith('/life/workout')) activeId = 'workout';
   else if (normalizedPath.startsWith('/life')) activeId = 'life';
   else if (normalizedPath.startsWith('/play')) activeId = 'grow';
 
@@ -111,7 +120,6 @@ export function BottomNav() {
           <KoraMoneyNav />
         </div>
       )}
-      {isMoneyRoute && <div className="h-12" aria-hidden="true" />}
 
       {isMoneyRoute && !normalizedPath.startsWith('/goals') && (
         <button
@@ -151,8 +159,8 @@ export function BottomNav() {
             style={{
               width: `${tabWidthPct}%`,
               transform: `translateX(${activeIndex * 100}%)`,
-              backgroundColor: activeId === 'money' ? '#E3F0E8' : '#F3EAE0',
-              border: activeId === 'money' ? '1px solid #C2DEC9' : '1px solid #E3D2C0',
+              backgroundColor: activeId === 'money' || activeId === 'workout' ? '#E3F0E8' : '#F3EAE0',
+              border: activeId === 'money' || activeId === 'workout' ? '1px solid #C2DEC9' : '1px solid #E3D2C0',
             }}
           />
         </div>

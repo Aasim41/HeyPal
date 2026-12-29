@@ -102,6 +102,8 @@ export default function OnboardingPage() {
   const [weightGoalKg, setWeightGoalKg] = useState('');
   const [activityLevel, setActivityLevel] = useState<ActivityId>('moderate');
   const [fitnessGoal, setFitnessGoal] = useState<FitnessGoal>('maintain');
+  const [workoutsEnabled, setWorkoutsEnabled] = useState(false);
+  const [workoutDaysPerWeek, setWorkoutDaysPerWeek] = useState(4);
   const [waistCm, setWaistCm] = useState('');
   const [lastPeriodStartDate, setLastPeriodStartDate] = useState(todayISO());
   const [cycleLengthDays, setCycleLengthDays] = useState('28');
@@ -161,6 +163,8 @@ export default function OnboardingPage() {
       if (p.weightGoalKg) setWeightGoalKg(String(p.weightGoalKg));
       if (p.activityLevel) setActivityLevel(p.activityLevel);
       if (p.fitnessGoal) setFitnessGoal(p.fitnessGoal);
+      if (p.workoutsEnabled !== undefined) setWorkoutsEnabled(Boolean(p.workoutsEnabled));
+      if (p.workoutDaysPerWeek) setWorkoutDaysPerWeek(p.workoutDaysPerWeek);
       if (p.waistCm) setWaistCm(String(p.waistCm));
       if (p.lastPeriodStartDate) setLastPeriodStartDate(p.lastPeriodStartDate);
       if (p.cycleLengthDays) setCycleLengthDays(String(p.cycleLengthDays));
@@ -260,6 +264,8 @@ export default function OnboardingPage() {
         workEndTime: occupation === 'working' || occupation === 'business' ? workEndTime : undefined,
         invoiceReminderDay: occupation === 'freelancer' ? parseInt(invoiceReminderDay, 10) || 1 : undefined,
         fitnessGoal,
+        workoutsEnabled,
+        workoutDaysPerWeek: workoutsEnabled ? workoutDaysPerWeek : undefined,
         lastPeriodStartDate: gender === 'female' && periodTrackerEnabled ? lastPeriodStartDate : undefined,
         cycleLengthDays: parseInt(cycleLengthDays, 10) || 28,
         // Keep every core area enabled on Home & Life so Focus, Journal, Habits, and Health are never hidden
@@ -546,6 +552,40 @@ export default function OnboardingPage() {
                 </div>
               </div>
             )}
+
+            {/* Opt-in Dedicated Workout Tab */}
+            <div className="bg-white border border-[#CBE0D6] rounded-2xl p-3.5 space-y-2.5">
+              <div className="flex items-center justify-between text-xs font-bold text-[#154C3D]">
+                <span>Do you work out?</span>
+                <button
+                  type="button"
+                  onClick={() => setWorkoutsEnabled((v) => !v)}
+                  className={`w-10 h-5 rounded-full p-0.5 transition-colors ${workoutsEnabled ? 'bg-[#1D7A5F]' : 'bg-[#C9DDD5]'}`}
+                  aria-label="Toggle Workout tab"
+                >
+                  <div className={`w-4 h-4 rounded-full bg-white transition-transform ${workoutsEnabled ? 'translate-x-5' : ''}`} />
+                </button>
+              </div>
+              {workoutsEnabled && (
+                <div className="space-y-1.5">
+                  <p className="text-[10px] font-semibold text-[#4B7062]">
+                    Adds a dedicated Workout tab &amp; weekly widget. Target days/week:
+                  </p>
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {[3, 4, 5, 6].map((d) => (
+                      <button
+                        key={d}
+                        type="button"
+                        onClick={() => setWorkoutDaysPerWeek(d)}
+                        className={`py-1.5 rounded-xl text-[11px] font-bold border ${workoutDaysPerWeek === d ? 'bg-[#1D7A5F] border-[#1D7A5F] text-white' : 'bg-[#F1F8F5] border-[#C5DDD3] text-[#1D7A5F]'}`}
+                      >
+                        {d} days
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
         )}
 

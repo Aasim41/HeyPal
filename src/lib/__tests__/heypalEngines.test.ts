@@ -18,7 +18,8 @@ import { computeCelestialPosition } from '@/components/DynamicSkyBanner';
 import { getAffinityTier, getPatAvailability, isCareTrioComplete } from '../buddyCare';
 import { getMoodAdaptation } from '../moodAdapt';
 import { extractUtrFromText, parseUpiReceiptText } from '../upiReceiptParser';
-import type { DBHabit, DBTransaction } from '../db';
+import { buildWorkoutHeatmap, computeWeeklyWorkoutStats, estimateWorkoutCalories } from '../workoutStats';
+import type { DBHabit, DBTransaction, DBWorkout } from '../db';
 
 describe('Health & Unit Calculations (koraStore)', () => {
   it('formats water accurately in litres', () => {
@@ -280,5 +281,33 @@ describe('UPI Receipt Share Parser (upiReceiptParser)', () => {
     const qrOnly = ['Paid to paytmqr281005050101@paytm', '₹80'].join('\n');
     const parsedQr = parseUpiReceiptText(qrOnly, '', new Date('2026-12-29T10:00:00Z').getTime());
     expect(parsedQr?.merchant).toBe('Paytm Merchant');
+  });
+});
+
+describe('Workout Engine (workoutStats)', () => {
+  it('estimates calories burned based on workout type, intensity, duration, and weight', () => {
+    const light = estimateWorkoutCalories('walking', 30, 'light', 70);
+    const hiit = estimateWorkoutCalories('hiit', 30, 'intense', 70);
+    expect(light).toBeGreaterThan(0);
+    expect(hiit).toBeGreaterThan(light * 2);
+  });
+
+  it('computes weekly days, streak, and 70-day heatmap accurately', () => {
+    const today = '2026-12-29'; // Tuesday
+    const sample: DBWorkout[] = [
+      { id: 'w1', date: '2026-12-28', type: 'gym', title: 'Push', durationMin: 45, caloriesEst: 320, intensity: 'intense', created_at: '' },
+      { id: 'w2', date: '2026-12-29', type: 'running', title: 'Run', durationMin: 30, caloriesEst: 290, intensity: 'moderate', created_at: '' },
+    ];
+    const stats = computeWeeklyWorkoutStats(sample, 4, today);
+    expect(stats.doneDays).toBe(2);
+    expect(stats.pct).toBe(50);
+    expect(stats.streakDays).toBe(2);
+    expect(stats.totalMin).toBe(75);
+    expect(stats.todayCalories).toBe(290);
+
+    const grid = buildWorkoutHeatmap(sample, 70, today);
+    expect(grid.length).toBe(70);
+    expect(grid[grid.length - 1].level).toBe(2);
+    expect(grid[grid.length - 2].level).toBe(3);
   });
 });

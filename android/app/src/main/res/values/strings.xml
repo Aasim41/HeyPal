@@ -13,4 +13,5 @@
     <string name="widget_habits_label">HeyPal Habits</string>
     <string name="widget_health_label">HeyPal Health</string>
     <string name="widget_companion_label">HeyPal Buddy</string>
+    <string name="widget_workout_label">HeyPal Workout</string>
 </resources>

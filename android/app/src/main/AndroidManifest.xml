@@ -111,6 +111,15 @@
                 android:resource="@xml/heypal_widget_companion_info" />
         </receiver>
 
+        <receiver android:name=".HeyPalWorkoutWidget" android:label="@string/widget_workout_label" android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/heypal_widget_workout_info" />
+        </receiver>
+
         <receiver android:name=".SmsReceiver" android:exported="true" android:permission="android.permission.BROADCAST_SMS">
             <intent-filter android:priority="999">
                 <action android:name="android.provider.Telephony.SMS_RECEIVED" />
