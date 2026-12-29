@@ -28,7 +28,9 @@ const CURRENCY_AMOUNT_PATTERNS = [
 const HERO_LINE_PATTERN = /^(?:₹|rs\.?|re\.?|inr\.?|\?|€|£|¥|§|•|\*|~|\||[ZRFTtI])?\s*([0-9]{1,6}(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)$/i;
 const IGNORE_AMOUNT_LINE = /\b(?:utr|ref|txn|transaction|id|bal|balance|otp|phone|mobile|time|am|pm|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|202[0-9]|203[0-5])\b/i;
 
-const IGNORE_MERCHANT_LINE = /^(?:to|from|paid\s+to|sent\s+to|received\s+from|paying|completed|successful|payment\s+successful|transaction\s+successful|paid\s+successfully|debited\s+from|credited\s+to|upi\s+transaction\s+id|google\s+transaction\s+id|transaction\s+id|utr|ref.*|banking\s+name.*|verified\s+name.*|powered\s+by.*|share.*|check\s+balance|split\s+expense|pay\s+again|done|view\s+details|send\s+again)$/i;
+const IGNORE_MERCHANT_LINE = /^(?:to|from|paid\s+to|sent\s+to|received\s+from|paying|completed|successful|payment\s+successful|transaction\s+successful|paid\s+successfully|payment\s+complete|debited\s+from|credited\s+to|upi\s+transaction\s+id|google\s+transaction\s+id|transaction\s+id|upi\s+id|utr|ref.*|banking\s+name.*|verified\s+name.*|receiver\s+name.*|merchant\s+name.*|powered\s+by.*|share.*|check\s+balance|split\s+expense|pay\s+again|done|view\s+details|send\s+again|google\s+pay|gpay|phonepe|paytm|bhim|cred|amazon\s+pay|debited|credited|account|wallet|savings\s+account|primary\s+account)$/i;
+const BANK_NAME_PATTERN = /^(?:hdfc|sbi|state\s+bank|icici|axis|kotak|pnb|canara|bob|bank\s+of\s+baroda|idfc|indusind|yes|union|federal|bandhan|rbl|paytm\s+payments|airtel\s+payments)(?:\s+bank.*)?$/i;
+const BANKING_NAME_LABEL = /^(?:banking|verified|receiver|beneficiary|merchant)\s+name\s*[:=-]?\s*(.*)$/i;
 
 export function extractUtrFromText(text: string): string | undefined {
   if (!text) return undefined;
@@ -114,49 +116,112 @@ function parseReceiptAmount(lines: string[], fullText: string, heroAmount?: numb
 
 function cleanMerchantLine(raw: string): string {
   return raw
-    .replace(/^to[:\s-]+/i, '')
-    .replace(/^from[:\s-]+/i, '')
-    .replace(/^paid\s+to[:\s-]+/i, '')
-    .replace(/^sent\s+to[:\s-]+/i, '')
-    .replace(/^received\s+from[:\s-]+/i, '')
-    .replace(/\b(?:banking\s+name\s*[:=-]?|verified\s+name\s*[:=-]?)\b/gi, '')
+    .replace(/\([^)]*@[^)]*\)/g, ' ')
+    .replace(/\b[A-Za-z0-9._-]+@[A-Za-z0-9._-]+\b/g, ' ')
+    .replace(/^(?:paid\s+to|sent\s+to|paying\s+to|received\s+from|to|from)[:\s-]+/i, '')
+    .replace(/\b(?:banking\s+name\s*[:=-]?|verified\s+name\s*[:=-]?|receiver\s+name\s*[:=-]?|merchant\s+name\s*[:=-]?|upi\s+id\s*[:=-]?)\b/gi, '')
+    .replace(/^[•*·|\-–—:,.\s]+|[•*·|\-–—:,.\s]+$/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 48);
+}
+
+function toTitleCaseIfShouting(s: string): string {
+  const letters = s.replace(/[^A-Za-z]/g, '');
+  if (letters.length < 3 || letters !== letters.toUpperCase()) return s;
+  return s
+    .toLowerCase()
+    .split(/\s+/)
+    .filter(Boolean)
+    .map(w => w.charAt(0).toUpperCase() + w.slice(1))
+    .join(' ');
+}
+
+function isGoodMerchantCandidate(c: string): boolean {
+  if (!c || c.length < 3) return false;
+  if (c.includes('@')) return false;
+  if (/^[₹0-9?*•€£¥§]/.test(c)) return false;
+  if (/\b(?:202[0-9]|203[0-5]|am|pm|a\/c|account|xx\d+|xxxx)\b/i.test(c)) return false;
+  if (/^upi\s+id/i.test(c)) return false;
+  if (IGNORE_MERCHANT_LINE.test(c)) return false;
+  if (BANK_NAME_PATTERN.test(c)) return false;
+  return c.replace(/[^A-Za-z]/g, '').length >= 3;
+}
+
+function formatVpaFallback(handle: string): string {
+  const h = handle.trim().toLowerCase();
+  if (h.startsWith('paytmqr') || h.startsWith('paytm.')) return 'Paytm Merchant';
+  if (h.startsWith('bharatpe')) return 'BharatPe Merchant';
+  if (/^q\d{6,}$/.test(h) || h.startsWith('phonepe')) return 'PhonePe Merchant';
+  if (h.startsWith('gpay')) return 'Google Pay Merchant';
+  if (h.startsWith('razorpay') || h.startsWith('rzp')) return 'Razorpay Merchant';
+  if (h.startsWith('cashfree')) return 'Cashfree Merchant';
+  if (/^\d{6,}$/.test(h)) return 'UPI Payment';
+
+  const stem = handle
+    .replace(/\d{3,}$/, '')
+    .replace(/[._-]+/g, ' ')
+    .replace(/\b(?:upi|pay)\b/gi, '')
     .replace(/\s+/g, ' ')
     .trim();
+  if (stem.length >= 3 && !/^\d+$/.test(stem)) {
+    return toTitleCaseIfShouting(stem.toUpperCase());
+  }
+  return 'UPI Payment';
 }
 
 function extractReceiptMerchant(lines: string[], fullText: string, type: 'debit' | 'credit'): string {
+  // 1. Highest priority: explicit "Banking name:", "Verified name:", "Merchant name:"
   for (let i = 0; i < lines.length; i++) {
-    const line = lines[i].trim();
-    if (/^(?:paid\s+to|sent\s+to|to|paying|received\s+from|from)[:\s]*$/i.test(line) && lines[i + 1]) {
-      const candidate = cleanMerchantLine(lines[i + 1]);
-      if (candidate.length >= 2 && !/^[₹0-9]/.test(candidate) && !IGNORE_MERCHANT_LINE.test(candidate) && !candidate.includes('@')) {
-        return candidate.slice(0, 48);
-      }
-    }
-    const inline = line.match(
-      type === 'credit'
-        ? /^(?:received\s+from|from)\s*[:=-]?\s*(.+)$/i
-        : /^(?:paid\s+to|sent\s+to|to)\s*[:=-]?\s*(.+)$/i
-    );
-    if (inline && inline[1]) {
-      const candidate = cleanMerchantLine(inline[1]);
-      if (
-        candidate.length >= 2 &&
-        !/^[₹0-9]/.test(candidate) &&
-        !IGNORE_MERCHANT_LINE.test(candidate) &&
-        !/^(?:hdfc|sbi|icici|axis|kotak)\s+bank/i.test(candidate)
-      ) {
-        return candidate.slice(0, 48);
+    const bm = lines[i].trim().match(BANKING_NAME_LABEL);
+    if (bm) {
+      const inlineName = cleanMerchantLine(bm[1] || '');
+      if (isGoodMerchantCandidate(inlineName)) return toTitleCaseIfShouting(inlineName);
+      if (lines[i + 1]) {
+        const nextName = cleanMerchantLine(lines[i + 1]);
+        if (isGoodMerchantCandidate(nextName)) return toTitleCaseIfShouting(nextName);
       }
     }
   }
 
-  const vpaMatch = fullText.match(/\b([a-zA-Z][a-zA-Z0-9._-]{2,30})@[a-zA-Z]{2,15}\b/);
-  if (vpaMatch && vpaMatch[1]) {
-    const stem = vpaMatch[1].replace(/[._-]+/g, ' ').replace(/\bupi\b|\bpay\b/gi, '').trim();
-    if (stem.length >= 3) {
-      return stem.replace(/\b\w/g, c => c.toUpperCase()).slice(0, 48);
+  // 2. Inline "Paid to <Name>" / "Sent to <Name>" / "To <Name>" (strictly rejects UPI IDs & banks)
+  const inlinePat =
+    type === 'credit'
+      ? /^(?:received\s+from|from)\s*[:=-]?\s*(.+)$/i
+      : /^(?:paid\s+to|sent\s+to|paying\s+to|to)\s*[:=-]?\s*(.+)$/i;
+  for (let i = 0; i < lines.length; i++) {
+    const m = lines[i].trim().match(inlinePat);
+    if (m && m[1]) {
+      const cand = cleanMerchantLine(m[1]);
+      if (isGoodMerchantCandidate(cand)) return toTitleCaseIfShouting(cand);
     }
+  }
+
+  // 3. Label line ("Paid to" / "To:" / "Received from") followed by name on next 1-2 lines
+  for (let i = 0; i < lines.length; i++) {
+    if (/^(?:paid\s+to|sent\s+to|to|paying|received\s+from|from)[:\s]*$/i.test(lines[i].trim())) {
+      for (let offset = 1; offset <= 2 && i + offset < lines.length; offset++) {
+        const cand = cleanMerchantLine(lines[i + offset]);
+        if (isGoodMerchantCandidate(cand)) return toTitleCaseIfShouting(cand);
+      }
+    }
+  }
+
+  // 4. Line immediately BEFORE a UPI ID line (common on PhonePe / Paytm / GPay / BHIM receipts)
+  for (let i = 1; i < lines.length; i++) {
+    const line = lines[i].trim();
+    if (line.includes('@') || /^upi\s+id/i.test(line)) {
+      for (let back = 1; back <= 2 && i - back >= 0; back++) {
+        const cand = cleanMerchantLine(lines[i - back]);
+        if (isGoodMerchantCandidate(cand)) return toTitleCaseIfShouting(cand);
+      }
+    }
+  }
+
+  // 5. Smart VPA fallback (maps QR aggregators cleanly; never emits raw @bank or phone numbers)
+  const vpaMatch = fullText.match(/\b([a-zA-Z0-9._-]{2,30})@[a-zA-Z]{2,15}\b/);
+  if (vpaMatch && vpaMatch[1]) {
+    return formatVpaFallback(vpaMatch[1]);
   }
 
   return type === 'credit' ? 'Money Received' : 'UPI Payment';

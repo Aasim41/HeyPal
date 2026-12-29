@@ -483,11 +483,22 @@ public final class HeyPalExpenseLedger {
         }
 
         String merchant = "credit".equals(type) ? "Money Received" : "UPI Payment";
-        Matcher mm = MERCHANT_AFTER_PAT.matcher(rawText);
-        if (mm.find() && mm.group(1) != null) {
-            String cand = mm.group(1).trim();
-            if (cand.length() >= 2 && !cand.matches("(?i)(?:a/c|account|card|your|my|upi).*")) {
-                merchant = cand;
+        // Prefer parenthesized real name if bank SMS prints e.g. "to 9876543210@ybl (RAHUL SHARMA)"
+        Matcher parenName = Pattern.compile("\\(([A-Za-z][A-Za-z .'-]{2,40})\\)").matcher(rawText);
+        if (parenName.find() && parenName.group(1) != null) {
+            String pc = parenName.group(1).trim();
+            if (!pc.contains("@") && !pc.matches("(?i).*(?:upi|ref|utr|avl|bal|a/c).*")) {
+                merchant = pc;
+            }
+        } else {
+            Matcher mm = MERCHANT_AFTER_PAT.matcher(rawText);
+            if (mm.find() && mm.group(1) != null) {
+                String cand = mm.group(1)
+                    .replaceAll("\\b[A-Za-z0-9._-]+@[A-Za-z0-9._-]+\\b", "")
+                    .trim();
+                if (cand.length() >= 3 && !cand.contains("@") && !cand.matches("(?i)(?:a/c|account|card|your|my|upi|vpa).*")) {
+                    merchant = cand;
+                }
             }
         }
 

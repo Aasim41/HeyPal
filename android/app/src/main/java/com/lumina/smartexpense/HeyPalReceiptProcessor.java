@@ -51,10 +51,16 @@ public final class HeyPalReceiptProcessor {
         "(?i)(?:upi\\s*(?:transaction|txn)\\s*id|utr(?:\\s*no\\.?)?|upi\\s*ref(?:\\s*no\\.?)?|ref(?:erence)?\\s*(?:no\\.?|id)|refno)[:\\s#-]*\\n?\\s*([0-9]{10,16}|[A-Za-z][A-Za-z0-9]{9,24})|\\bUPI[:/-]([0-9]{10,16})\\b"
     );
     private static final Pattern VPA_PAT = Pattern.compile(
-        "\\b([a-zA-Z][a-zA-Z0-9._-]{2,30})@[a-zA-Z]{2,15}\\b"
+        "\\b([a-zA-Z0-9._-]{2,30})@[a-zA-Z]{2,15}\\b"
     );
     private static final Pattern IGNORE_MERCHANT = Pattern.compile(
-        "(?i)^(to|from|paid\\s+to|received\\s+from|paying|completed|successful|payment\\s+successful|transaction\\s+successful|paid\\s+successfully|debited\\s+from|credited\\s+to|upi\\s+transaction\\s+id|google\\s+transaction\\s+id|transaction\\s+id|utr|ref.*|banking\\s+name.*|verified\\s+name.*|powered\\s+by.*|share.*|check\\s+balance|split\\s+expense|pay\\s+again|done|view\\s+details|send\\s+again)$"
+        "(?i)^(to|from|paid\\s+to|sent\\s+to|paying|received\\s+from|completed|successful|payment\\s+successful|transaction\\s+successful|paid\\s+successfully|payment\\s+complete|debited\\s+from|credited\\s+to|upi\\s+transaction\\s+id|google\\s+transaction\\s+id|transaction\\s+id|upi\\s+id|utr|ref.*|banking\\s+name.*|verified\\s+name.*|receiver\\s+name.*|merchant\\s+name.*|powered\\s+by.*|share.*|check\\s+balance|split\\s+expense|pay\\s+again|done|view\\s+details|send\\s+again|google\\s+pay|gpay|phonepe|paytm|bhim|cred|amazon\\s+pay|debited|credited|account|wallet|savings\\s+account|primary\\s+account)$"
+    );
+    private static final Pattern BANK_NAME_PAT = Pattern.compile(
+        "(?i)^(?:hdfc|sbi|state\\s+bank|icici|axis|kotak|pnb|canara|bob|bank\\s+of\\s+baroda|idfc|indusind|yes|union|federal|bandhan|rbl|paytm\\s+payments|airtel\\s+payments)(?:\\s+bank.*)?$"
+    );
+    private static final Pattern BANKING_NAME_LABEL = Pattern.compile(
+        "(?i)^(?:banking|verified|receiver|beneficiary|merchant)\\s+name\\s*[:=-]?\\s*(.*)$"
     );
 
     private static final class LineItem {
@@ -264,51 +270,124 @@ public final class HeyPalReceiptProcessor {
 
     private static String extractMerchant(String fullText, String type) {
         String[] lines = fullText.split("\\r?\\n");
+
+        // 1. Highest priority: explicit "Banking name:", "Verified name:", "Merchant name:"
+        for (int i = 0; i < lines.length; i++) {
+            Matcher bm = BANKING_NAME_LABEL.matcher(lines[i].trim());
+            if (bm.matches()) {
+                String inlineName = cleanMerchant(bm.group(1));
+                if (isGoodMerchant(inlineName)) return toTitleCaseIfShouting(inlineName);
+                if (i + 1 < lines.length) {
+                    String nextName = cleanMerchant(lines[i + 1]);
+                    if (isGoodMerchant(nextName)) return toTitleCaseIfShouting(nextName);
+                }
+            }
+        }
+
+        // 2. Inline "Paid to <Name>" / "Sent to <Name>" / "To <Name>" (strictly rejects UPI IDs & banks)
+        Pattern inlinePat = "credit".equals(type)
+            ? Pattern.compile("(?i)^(?:received\\s+from|from)\\s*[:=-]?\\s*(.+)$")
+            : Pattern.compile("(?i)^(?:paid\\s+to|sent\\s+to|paying\\s+to|to)\\s*[:=-]?\\s*(.+)$");
         for (int i = 0; i < lines.length; i++) {
             String line = lines[i].trim();
-            if (line.matches("(?i)^(paid\\s+to|to|paying|sent\\s+to|received\\s+from|from)[:\\s]*$") && i + 1 < lines.length) {
-                String cand = cleanMerchant(lines[i + 1]);
-                if (isGoodMerchant(cand)) return cand;
-            }
-            Pattern inline = "credit".equals(type)
-                ? Pattern.compile("(?i)^(?:received\\s+from|from)\\s*[:=-]?\\s*(.+)$")
-                : Pattern.compile("(?i)^(?:paid\\s+to|sent\\s+to|to)\\s*[:=-]?\\s*(.+)$");
-            Matcher m = inline.matcher(line);
+            Matcher m = inlinePat.matcher(line);
             if (m.matches() && m.group(1) != null) {
                 String cand = cleanMerchant(m.group(1));
-                if (isGoodMerchant(cand) && !cand.toLowerCase(Locale.US).matches("^(hdfc|sbi|icici|axis|kotak)\\s+bank.*")) {
-                    return cand;
+                if (isGoodMerchant(cand)) return toTitleCaseIfShouting(cand);
+            }
+        }
+
+        // 3. Label line ("Paid to" / "To:" / "Received from") followed by name on next 1-2 lines
+        for (int i = 0; i < lines.length; i++) {
+            String line = lines[i].trim();
+            if (line.matches("(?i)^(paid\\s+to|sent\\s+to|to|paying|received\\s+from|from)[:\\s]*$")) {
+                for (int offset = 1; offset <= 2 && i + offset < lines.length; offset++) {
+                    String cand = cleanMerchant(lines[i + offset]);
+                    if (isGoodMerchant(cand)) return toTitleCaseIfShouting(cand);
                 }
             }
         }
+
+        // 4. Line immediately BEFORE a UPI ID line (common on PhonePe / Paytm / GPay / BHIM receipts)
+        for (int i = 1; i < lines.length; i++) {
+            String line = lines[i].trim();
+            if (line.contains("@") || line.toLowerCase(Locale.US).startsWith("upi id")) {
+                for (int back = 1; back <= 2 && i - back >= 0; back++) {
+                    String cand = cleanMerchant(lines[i - back]);
+                    if (isGoodMerchant(cand)) return toTitleCaseIfShouting(cand);
+                }
+            }
+        }
+
+        // 5. Smart VPA fallback (maps QR aggregators cleanly; never emits raw @bank or phone numbers)
         Matcher vpa = VPA_PAT.matcher(fullText);
         if (vpa.find() && vpa.group(1) != null) {
-            String stem = vpa.group(1).replaceAll("[._-]+", " ").replaceAll("(?i)\\b(upi|pay)\\b", "").trim();
-            if (stem.length() >= 3) {
-                StringBuilder title = new StringBuilder();
-                for (String w : stem.split("\\s+")) {
-                    if (w.isEmpty()) continue;
-                    if (title.length() > 0) title.append(' ');
-                    title.append(Character.toUpperCase(w.charAt(0))).append(w.substring(1).toLowerCase(Locale.US));
-                }
-                return title.substring(0, Math.min(title.length(), 48));
-            }
+            return formatVpaFallback(vpa.group(1));
         }
         return "credit".equals(type) ? "Money Received" : "UPI Payment";
+    }
+
+    private static String formatVpaFallback(String handle) {
+        if (handle == null) return "UPI Payment";
+        String h = handle.trim().toLowerCase(Locale.US);
+        if (h.startsWith("paytmqr") || h.startsWith("paytm.")) return "Paytm Merchant";
+        if (h.startsWith("bharatpe")) return "BharatPe Merchant";
+        if (h.matches("^q\\d{6,}$") || h.startsWith("phonepe")) return "PhonePe Merchant";
+        if (h.startsWith("gpay")) return "Google Pay Merchant";
+        if (h.startsWith("razorpay") || h.startsWith("rzp")) return "Razorpay Merchant";
+        if (h.startsWith("cashfree")) return "Cashfree Merchant";
+        if (h.matches("^\\d{6,}$")) return "UPI Payment";
+
+        String stem = handle
+            .replaceAll("\\d{3,}$", "")
+            .replaceAll("[._-]+", " ")
+            .replaceAll("(?i)\\b(upi|pay)\\b", "")
+            .replaceAll("\\s+", " ")
+            .trim();
+        if (stem.length() >= 3 && !stem.matches("^\\d+$")) {
+            return toTitleCaseIfShouting(stem.toUpperCase(Locale.US));
+        }
+        return "UPI Payment";
+    }
+
+    private static String toTitleCaseIfShouting(String s) {
+        if (s == null || s.isEmpty()) return s;
+        String letters = s.replaceAll("[^A-Za-z]", "");
+        boolean allUpper = letters.length() >= 3 && letters.equals(letters.toUpperCase(Locale.US));
+        if (!allUpper) return s;
+        StringBuilder out = new StringBuilder();
+        for (String w : s.split("\\s+")) {
+            if (w.isEmpty()) continue;
+            if (out.length() > 0) out.append(' ');
+            out.append(Character.toUpperCase(w.charAt(0))).append(w.substring(1).toLowerCase(Locale.US));
+        }
+        return out.toString();
     }
 
     private static String cleanMerchant(String raw) {
         if (raw == null) return "";
         String c = raw
-            .replaceAll("(?i)^(paid\\s+to|sent\\s+to|received\\s+from|to|from)[:\\s-]+", "")
-            .replaceAll("(?i)\\b(banking\\s+name\\s*[:=-]?|verified\\s+name\\s*[:=-]?)\\b", "")
+            // Strip any parenthesized or inline UPI ID from the same line
+            .replaceAll("\\([^)]*@[^)]*\\)", " ")
+            .replaceAll("\\b[A-Za-z0-9._-]+@[A-Za-z0-9._-]+\\b", " ")
+            .replaceAll("(?i)^(paid\\s+to|sent\\s+to|paying\\s+to|received\\s+from|to|from)[:\\s-]+", "")
+            .replaceAll("(?i)\\b(banking\\s+name\\s*[:=-]?|verified\\s+name\\s*[:=-]?|receiver\\s+name\\s*[:=-]?|merchant\\s+name\\s*[:=-]?|upi\\s+id\\s*[:=-]?)\\b", "")
+            .replaceAll("^[•*·|\\-–—:,.\\s]+|[•*·|\\-–—:,.\\s]+$", "")
             .replaceAll("\\s+", " ")
             .trim();
         return c.length() > 48 ? c.substring(0, 48).trim() : c;
     }
 
     private static boolean isGoodMerchant(String c) {
-        return c.length() >= 2 && !c.matches("^[₹0-9].*") && !IGNORE_MERCHANT.matcher(c).matches() && !c.contains("@");
+        if (c == null || c.length() < 3) return false;
+        if (c.contains("@")) return false;
+        if (c.matches("^[₹0-9?*•€£¥§].*")) return false;
+        if (c.matches(".*\\b(202[0-9]|203[0-5]|am|pm|a/c|account|xx\\d+|xxxx)\\b.*")) return false;
+        if (c.toLowerCase(Locale.US).startsWith("upi id")) return false;
+        if (IGNORE_MERCHANT.matcher(c).matches()) return false;
+        if (BANK_NAME_PAT.matcher(c).matches()) return false;
+        String letters = c.replaceAll("[^A-Za-z]", "");
+        return letters.length() >= 3;
     }
 
     private static void processTextResult(Context context, String ocrText, String extraText, double heroAmount, long timestampMs) {

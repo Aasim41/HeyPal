@@ -256,4 +256,29 @@ describe('UPI Receipt Share Parser (upiReceiptParser)', () => {
     const heroFallback = parseUpiReceiptText('Swiggy\nTransaction Complete\n2026', '', new Date('2026-12-29T10:00:00Z').getTime(), 420);
     expect(heroFallback?.amount).toBe(420);
   });
+
+  it('prefers real merchant/banking name over raw UPI IDs and maps QR aggregators cleanly', () => {
+    const gpay = [
+      'To: 9876543210@ybl',
+      '₹250',
+      'Completed',
+      'Banking name: RAHUL SHARMA',
+      'UPI transaction ID: 436281920199',
+    ].join('\n');
+    const parsedGpay = parseUpiReceiptText(gpay, '', new Date('2026-12-29T10:00:00Z').getTime());
+    expect(parsedGpay?.merchant).toBe('Rahul Sharma');
+
+    const phonepe = [
+      'Transaction Successful',
+      'Chai Point',
+      'UPI ID: paytmqr281005050101@paytm',
+      '₹120',
+    ].join('\n');
+    const parsedPhonepe = parseUpiReceiptText(phonepe, '', new Date('2026-12-29T10:00:00Z').getTime());
+    expect(parsedPhonepe?.merchant).toBe('Chai Point');
+
+    const qrOnly = ['Paid to paytmqr281005050101@paytm', '₹80'].join('\n');
+    const parsedQr = parseUpiReceiptText(qrOnly, '', new Date('2026-12-29T10:00:00Z').getTime());
+    expect(parsedQr?.merchant).toBe('Paytm Merchant');
+  });
 });
