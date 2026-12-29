@@ -1,8 +1,99 @@
 import { toLocalDateStr, type DBWorkout, type WorkoutType } from './db';
 
+export type MuscleGroupId = 'chest' | 'shoulders' | 'arms' | 'core' | 'back' | 'glutes' | 'legs';
+
+export interface MuscleGroupMeta {
+  id: MuscleGroupId;
+  label: string;
+  view: 'front' | 'back' | 'both';
+  recommendedExercises: Array<{ name: string; sets: string; restSec: number }>;
+  defaultTemplateId: string;
+}
+
+export const MUSCLE_GROUPS: MuscleGroupMeta[] = [
+  {
+    id: 'chest',
+    label: 'Chest',
+    view: 'front',
+    defaultTemplateId: 'push',
+    recommendedExercises: [
+      { name: 'Push-Ups', sets: '3 × 15', restSec: 60 },
+      { name: 'Incline Press', sets: '3 × 10', restSec: 90 },
+      { name: 'Chest Fly', sets: '3 × 12', restSec: 60 },
+    ],
+  },
+  {
+    id: 'shoulders',
+    label: 'Shoulders',
+    view: 'both',
+    defaultTemplateId: 'push',
+    recommendedExercises: [
+      { name: 'Overhead Press', sets: '3 × 10', restSec: 90 },
+      { name: 'Lateral Raises', sets: '3 × 15', restSec: 45 },
+      { name: 'Rear Delt Fly', sets: '3 × 15', restSec: 45 },
+    ],
+  },
+  {
+    id: 'arms',
+    label: 'Arms',
+    view: 'both',
+    defaultTemplateId: 'pull',
+    recommendedExercises: [
+      { name: 'Bicep Curls', sets: '3 × 12', restSec: 60 },
+      { name: 'Tricep Dips', sets: '3 × 12', restSec: 60 },
+      { name: 'Hammer Curls', sets: '2 × 12', restSec: 45 },
+    ],
+  },
+  {
+    id: 'core',
+    label: 'Core',
+    view: 'front',
+    defaultTemplateId: 'core',
+    recommendedExercises: [
+      { name: 'Forearm Plank', sets: '3 × 45s', restSec: 30 },
+      { name: 'Dead Bug', sets: '3 × 10/side', restSec: 30 },
+      { name: 'Leg Raises', sets: '3 × 12', restSec: 45 },
+    ],
+  },
+  {
+    id: 'back',
+    label: 'Back',
+    view: 'back',
+    defaultTemplateId: 'pull',
+    recommendedExercises: [
+      { name: 'Pull-Ups / Pulldown', sets: '3 × 10', restSec: 90 },
+      { name: 'Bent / Seated Row', sets: '3 × 10', restSec: 90 },
+      { name: 'Face Pulls', sets: '3 × 15', restSec: 60 },
+    ],
+  },
+  {
+    id: 'glutes',
+    label: 'Glutes',
+    view: 'back',
+    defaultTemplateId: 'legs',
+    recommendedExercises: [
+      { name: 'Romanian Deadlift', sets: '3 × 10', restSec: 90 },
+      { name: 'Glute Bridge', sets: '3 × 15', restSec: 60 },
+      { name: 'Step-Ups', sets: '3 × 10/leg', restSec: 60 },
+    ],
+  },
+  {
+    id: 'legs',
+    label: 'Legs',
+    view: 'both',
+    defaultTemplateId: 'legs',
+    recommendedExercises: [
+      { name: 'Squats', sets: '4 × 10', restSec: 120 },
+      { name: 'Walking Lunges', sets: '3 × 12/leg', restSec: 60 },
+      { name: 'Calf Raises', sets: '3 × 15', restSec: 45 },
+    ],
+  },
+];
+
 export interface WorkoutTemplateExercise {
   name: string;
   sets: string;
+  setCount: number;
   restSec: number;
 }
 
@@ -13,6 +104,7 @@ export interface WorkoutTemplate {
   durationMin: number;
   intensity: 'light' | 'moderate' | 'intense';
   focus: string;
+  muscles: MuscleGroupId[];
   exercises: WorkoutTemplateExercise[];
 }
 
@@ -24,12 +116,13 @@ export const WORKOUT_TEMPLATES: WorkoutTemplate[] = [
     durationMin: 45,
     intensity: 'intense',
     focus: 'Chest, Shoulders & Triceps',
+    muscles: ['chest', 'shoulders', 'arms'],
     exercises: [
-      { name: 'Bench / Push-Ups', sets: '3 × 10–12', restSec: 90 },
-      { name: 'Overhead Press', sets: '3 × 10', restSec: 90 },
-      { name: 'Incline Dumbbell Press', sets: '3 × 12', restSec: 60 },
-      { name: 'Lateral Raises', sets: '3 × 15', restSec: 45 },
-      { name: 'Tricep Dips / Pushdown', sets: '3 × 12', restSec: 60 },
+      { name: 'Bench / Push-Ups', sets: '3 × 10–12', setCount: 3, restSec: 90 },
+      { name: 'Overhead Press', sets: '3 × 10', setCount: 3, restSec: 90 },
+      { name: 'Incline Dumbbell Press', sets: '3 × 12', setCount: 3, restSec: 60 },
+      { name: 'Lateral Raises', sets: '3 × 15', setCount: 3, restSec: 45 },
+      { name: 'Tricep Dips / Pushdown', sets: '3 × 12', setCount: 3, restSec: 60 },
     ],
   },
   {
@@ -39,12 +132,13 @@ export const WORKOUT_TEMPLATES: WorkoutTemplate[] = [
     durationMin: 45,
     intensity: 'intense',
     focus: 'Back & Biceps',
+    muscles: ['back', 'arms', 'shoulders'],
     exercises: [
-      { name: 'Pull-Ups / Lat Pulldown', sets: '3 × 8–12', restSec: 90 },
-      { name: 'Seated / Bent Row', sets: '3 × 10', restSec: 90 },
-      { name: 'Face Pulls', sets: '3 × 15', restSec: 60 },
-      { name: 'Bicep Curls', sets: '3 × 12', restSec: 60 },
-      { name: 'Hammer Curls', sets: '2 × 12', restSec: 45 },
+      { name: 'Pull-Ups / Lat Pulldown', sets: '3 × 8–12', setCount: 3, restSec: 90 },
+      { name: 'Seated / Bent Row', sets: '3 × 10', setCount: 3, restSec: 90 },
+      { name: 'Face Pulls', sets: '3 × 15', setCount: 3, restSec: 60 },
+      { name: 'Bicep Curls', sets: '3 × 12', setCount: 3, restSec: 60 },
+      { name: 'Hammer Curls', sets: '2 × 12', setCount: 2, restSec: 45 },
     ],
   },
   {
@@ -54,12 +148,13 @@ export const WORKOUT_TEMPLATES: WorkoutTemplate[] = [
     durationMin: 50,
     intensity: 'intense',
     focus: 'Quads, Hamstrings & Glutes',
+    muscles: ['legs', 'glutes', 'core'],
     exercises: [
-      { name: 'Squats', sets: '4 × 8–10', restSec: 120 },
-      { name: 'Romanian Deadlift', sets: '3 × 10', restSec: 90 },
-      { name: 'Walking Lunges', sets: '3 × 12/leg', restSec: 60 },
-      { name: 'Leg Curl / Glute Bridge', sets: '3 × 12', restSec: 60 },
-      { name: 'Calf Raises', sets: '3 × 15', restSec: 45 },
+      { name: 'Squats', sets: '4 × 8–10', setCount: 4, restSec: 120 },
+      { name: 'Romanian Deadlift', sets: '3 × 10', setCount: 3, restSec: 90 },
+      { name: 'Walking Lunges', sets: '3 × 12/leg', setCount: 3, restSec: 60 },
+      { name: 'Leg Curl / Glute Bridge', sets: '3 × 12', setCount: 3, restSec: 60 },
+      { name: 'Calf Raises', sets: '3 × 15', setCount: 3, restSec: 45 },
     ],
   },
   {
@@ -69,12 +164,13 @@ export const WORKOUT_TEMPLATES: WorkoutTemplate[] = [
     durationMin: 20,
     intensity: 'intense',
     focus: 'Cardio & Conditioning',
+    muscles: ['legs', 'core', 'shoulders', 'glutes'],
     exercises: [
-      { name: 'Jumping Jacks', sets: '40s work', restSec: 20 },
-      { name: 'Mountain Climbers', sets: '40s work', restSec: 20 },
-      { name: 'Bodyweight Squats', sets: '40s work', restSec: 20 },
-      { name: 'Burpees', sets: '30s work', restSec: 30 },
-      { name: 'High Knees', sets: '40s work', restSec: 20 },
+      { name: 'Jumping Jacks', sets: '3 × 40s', setCount: 3, restSec: 20 },
+      { name: 'Mountain Climbers', sets: '3 × 40s', setCount: 3, restSec: 20 },
+      { name: 'Bodyweight Squats', sets: '3 × 40s', setCount: 3, restSec: 20 },
+      { name: 'Burpees', sets: '3 × 30s', setCount: 3, restSec: 30 },
+      { name: 'High Knees', sets: '3 × 40s', setCount: 3, restSec: 20 },
     ],
   },
   {
@@ -84,11 +180,12 @@ export const WORKOUT_TEMPLATES: WorkoutTemplate[] = [
     durationMin: 15,
     intensity: 'moderate',
     focus: 'Abs & Stability',
+    muscles: ['core'],
     exercises: [
-      { name: 'Forearm Plank', sets: '3 × 45s', restSec: 30 },
-      { name: 'Dead Bug', sets: '3 × 10/side', restSec: 30 },
-      { name: 'Russian Twists', sets: '3 × 16', restSec: 30 },
-      { name: 'Leg Raises', sets: '3 × 12', restSec: 45 },
+      { name: 'Forearm Plank', sets: '3 × 45s', setCount: 3, restSec: 30 },
+      { name: 'Dead Bug', sets: '3 × 10/side', setCount: 3, restSec: 30 },
+      { name: 'Russian Twists', sets: '3 × 16', setCount: 3, restSec: 30 },
+      { name: 'Leg Raises', sets: '3 × 12', setCount: 3, restSec: 45 },
     ],
   },
   {
@@ -98,11 +195,12 @@ export const WORKOUT_TEMPLATES: WorkoutTemplate[] = [
     durationMin: 20,
     intensity: 'light',
     focus: 'Recovery & Flexibility',
+    muscles: ['back', 'glutes', 'legs', 'shoulders'],
     exercises: [
-      { name: 'Cat-Cow', sets: '60s slow', restSec: 15 },
-      { name: 'World’s Greatest Stretch', sets: '5/side', restSec: 15 },
-      { name: 'Downward Dog', sets: '2 × 45s', restSec: 15 },
-      { name: 'Child’s Pose', sets: '60s relax', restSec: 0 },
+      { name: 'Cat-Cow', sets: '2 × 60s', setCount: 2, restSec: 15 },
+      { name: 'World’s Greatest Stretch', sets: '2 × 5/side', setCount: 2, restSec: 15 },
+      { name: 'Downward Dog', sets: '2 × 45s', setCount: 2, restSec: 15 },
+      { name: 'Child’s Pose', sets: '1 × 60s', setCount: 1, restSec: 0 },
     ],
   },
 ];
@@ -133,7 +231,6 @@ export function estimateWorkoutCalories(
   const safeMin = Math.max(0, Number(durationMin) || 0);
   const safeKg = Math.max(30, Math.min(200, Number(weightKg) || 68));
   const met = (MET_BASE[type] || 5) * (INTENSITY_MULT[intensity] || 1);
-  // Standard kcal formula: MET * 3.5 * kg / 200 * minutes
   return Math.round(((met * 3.5 * safeKg) / 200) * safeMin);
 }
 
@@ -164,6 +261,14 @@ function addDaysISO(baseIso: string, delta: number): string {
   return toLocalDateStr(dt);
 }
 
+function daysBetweenISO(fromIso: string, toIso: string): number {
+  const [fy, fm, fd] = fromIso.split('-').map(Number);
+  const [ty, tm, td] = toIso.split('-').map(Number);
+  const a = new Date(fy, (fm || 1) - 1, fd || 1).getTime();
+  const b = new Date(ty, (tm || 1) - 1, td || 1).getTime();
+  return Math.round((b - a) / 86_400_000);
+}
+
 export function computeWeeklyWorkoutStats(
   workouts: DBWorkout[],
   targetDaysPerWeek: number = 4,
@@ -183,10 +288,9 @@ export function computeWeeklyWorkoutStats(
     });
   }
 
-  // Monday-based current week
   const [ty, tm, td] = todayIso.split('-').map(Number);
   const todayObj = new Date(ty, (tm || 1) - 1, td || 1);
-  const dow = todayObj.getDay(); // 0=Sun..6=Sat
+  const dow = todayObj.getDay();
   const daysSinceMon = dow === 0 ? 6 : dow - 1;
   const labels = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 
@@ -213,7 +317,6 @@ export function computeWeeklyWorkoutStats(
     });
   }
 
-  // Streak: consecutive workout days ending today (or yesterday if today not logged yet)
   let streakDays = 0;
   let cursor = byDate.has(todayIso) ? todayIso : addDaysISO(todayIso, -1);
   while (byDate.has(cursor) && (byDate.get(cursor)?.min || 0) > 0) {
@@ -240,6 +343,8 @@ export interface HeatmapCell {
   date: string;
   level: 0 | 1 | 2 | 3;
   minutes: number;
+  calories: number;
+  titles: string[];
 }
 
 export function buildWorkoutHeatmap(
@@ -247,14 +352,17 @@ export function buildWorkoutHeatmap(
   days: number = 70,
   todayIso: string = toLocalDateStr(new Date())
 ): HeatmapCell[] {
-  const byDate = new Map<string, { min: number; level: number }>();
+  const byDate = new Map<string, { min: number; cal: number; level: number; titles: string[] }>();
   for (const w of workouts) {
     if (!w.date) continue;
-    const prev = byDate.get(w.date) || { min: 0, level: 0 };
+    const prev = byDate.get(w.date) || { min: 0, cal: 0, level: 0, titles: [] };
     const lvl = w.intensity === 'intense' ? 3 : w.intensity === 'moderate' ? 2 : 1;
+    prev.titles.push(w.title);
     byDate.set(w.date, {
       min: prev.min + Math.max(0, w.durationMin || 0),
+      cal: prev.cal + Math.max(0, w.caloriesEst || 0),
       level: Math.max(prev.level, lvl),
+      titles: prev.titles,
     });
   }
 
@@ -267,7 +375,159 @@ export function buildWorkoutHeatmap(
       date: iso,
       level,
       minutes: rec?.min || 0,
+      calories: rec?.cal || 0,
+      titles: rec?.titles || [],
     });
   }
   return cells;
+}
+
+export interface MuscleRecoveryStatus {
+  id: MuscleGroupId;
+  recoveryPct: number; // 0..100
+  status: 'fresh' | 'recovering' | 'fatigued';
+  daysAgo: number | null;
+}
+
+function inferMusclesFromWorkout(w: DBWorkout): MuscleGroupId[] {
+  const title = (w.title || '').toLowerCase();
+  if (title.includes('push') || title.includes('chest')) return ['chest', 'shoulders', 'arms'];
+  if (title.includes('pull') || title.includes('back') || title.includes('bicep')) return ['back', 'arms', 'shoulders'];
+  if (title.includes('leg') || title.includes('squat') || title.includes('lower')) return ['legs', 'glutes', 'core'];
+  if (title.includes('arm') || title.includes('shoulder')) return ['arms', 'shoulders'];
+  if (title.includes('core') || title.includes('ab')) return ['core'];
+  if (title.includes('upper')) return ['chest', 'back', 'shoulders', 'arms'];
+
+  switch (w.type) {
+    case 'running':
+    case 'cycling':
+    case 'walking':
+      return ['legs', 'glutes'];
+    case 'hiit':
+    case 'sports':
+      return ['legs', 'glutes', 'core', 'shoulders'];
+    case 'yoga':
+    case 'stretching':
+      return ['back', 'core'];
+    case 'gym':
+    default:
+      return ['chest', 'back', 'arms'];
+  }
+}
+
+export function computeMuscleRecovery(
+  workouts: DBWorkout[],
+  todayIso: string = toLocalDateStr(new Date())
+): Record<MuscleGroupId, MuscleRecoveryStatus> {
+  const lastTrained = new Map<MuscleGroupId, string>();
+
+  for (const w of workouts) {
+    if (!w.date) continue;
+    const muscles = inferMusclesFromWorkout(w);
+    for (const m of muscles) {
+      const prev = lastTrained.get(m);
+      if (!prev || w.date > prev) lastTrained.set(m, w.date);
+    }
+  }
+
+  const out = {} as Record<MuscleGroupId, MuscleRecoveryStatus>;
+  for (const meta of MUSCLE_GROUPS) {
+    const dt = lastTrained.get(meta.id);
+    if (!dt) {
+      out[meta.id] = { id: meta.id, recoveryPct: 100, status: 'fresh', daysAgo: null };
+      continue;
+    }
+    const days = Math.max(0, daysBetweenISO(dt, todayIso));
+    if (days === 0) {
+      out[meta.id] = { id: meta.id, recoveryPct: 20, status: 'fatigued', daysAgo: 0 };
+    } else if (days === 1) {
+      out[meta.id] = { id: meta.id, recoveryPct: 58, status: 'recovering', daysAgo: 1 };
+    } else if (days === 2) {
+      out[meta.id] = { id: meta.id, recoveryPct: 82, status: 'recovering', daysAgo: 2 };
+    } else {
+      out[meta.id] = { id: meta.id, recoveryPct: 100, status: 'fresh', daysAgo: days };
+    }
+  }
+  return out;
+}
+
+const RANK_TIERS = [
+  { name: 'Starter', minMin: 0 },
+  { name: 'Mover', minMin: 120 },
+  { name: 'Regular', minMin: 360 },
+  { name: 'Athlete', minMin: 900 },
+  { name: 'Iron', minMin: 1800 },
+  { name: 'Titan', minMin: 3600 },
+  { name: 'Legend', minMin: 7200 },
+];
+
+export interface WorkoutRankInfo {
+  name: string;
+  nextName: string | null;
+  totalMinutes: number;
+  progressPct: number;
+  minutesToNext: number;
+}
+
+export function computeWorkoutRank(workouts: DBWorkout[]): WorkoutRankInfo {
+  const totalMinutes = workouts.reduce((s, w) => s + Math.max(0, w.durationMin || 0), 0);
+  let idx = 0;
+  for (let i = 0; i < RANK_TIERS.length; i++) {
+    if (totalMinutes >= RANK_TIERS[i].minMin) idx = i;
+  }
+  const cur = RANK_TIERS[idx];
+  const next = RANK_TIERS[idx + 1] || null;
+  if (!next) {
+    return { name: cur.name, nextName: null, totalMinutes, progressPct: 100, minutesToNext: 0 };
+  }
+  const span = Math.max(1, next.minMin - cur.minMin);
+  return {
+    name: cur.name,
+    nextName: next.name,
+    totalMinutes,
+    progressPct: Math.min(100, Math.round(((totalMinutes - cur.minMin) / span) * 100)),
+    minutesToNext: Math.max(0, next.minMin - totalMinutes),
+  };
+}
+
+export interface PersonalRecords {
+  longestMin: number;
+  maxCalories: number;
+  bestStreak: number;
+  totalSessions: number;
+  totalHours: number;
+}
+
+export function computePersonalRecords(workouts: DBWorkout[]): PersonalRecords {
+  let longestMin = 0;
+  let maxCalories = 0;
+  let totalMin = 0;
+  const dateSet = new Set<string>();
+
+  for (const w of workouts) {
+    if (w.durationMin > longestMin) longestMin = w.durationMin;
+    if (w.caloriesEst > maxCalories) maxCalories = w.caloriesEst;
+    totalMin += Math.max(0, w.durationMin || 0);
+    if (w.date) dateSet.add(w.date);
+  }
+
+  const dates = Array.from(dateSet).sort();
+  let bestStreak = 0;
+  let run = 0;
+  for (let i = 0; i < dates.length; i++) {
+    if (i === 0 || daysBetweenISO(dates[i - 1], dates[i]) === 1) {
+      run += 1;
+    } else {
+      run = 1;
+    }
+    if (run > bestStreak) bestStreak = run;
+  }
+
+  return {
+    longestMin,
+    maxCalories,
+    bestStreak,
+    totalSessions: workouts.length,
+    totalHours: Math.round((totalMin / 60) * 10) / 10,
+  };
 }

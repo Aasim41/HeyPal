@@ -18,7 +18,14 @@ import { computeCelestialPosition } from '@/components/DynamicSkyBanner';
 import { getAffinityTier, getPatAvailability, isCareTrioComplete } from '../buddyCare';
 import { getMoodAdaptation } from '../moodAdapt';
 import { extractUtrFromText, parseUpiReceiptText } from '../upiReceiptParser';
-import { buildWorkoutHeatmap, computeWeeklyWorkoutStats, estimateWorkoutCalories } from '../workoutStats';
+import {
+  buildWorkoutHeatmap,
+  computeMuscleRecovery,
+  computePersonalRecords,
+  computeWeeklyWorkoutStats,
+  computeWorkoutRank,
+  estimateWorkoutCalories,
+} from '../workoutStats';
 import type { DBHabit, DBTransaction, DBWorkout } from '../db';
 
 describe('Health & Unit Calculations (koraStore)', () => {
@@ -309,5 +316,26 @@ describe('Workout Engine (workoutStats)', () => {
     expect(grid.length).toBe(70);
     expect(grid[grid.length - 1].level).toBe(2);
     expect(grid[grid.length - 2].level).toBe(3);
+  });
+
+  it('calculates muscle recovery, athletic rank, and personal records', () => {
+    const today = '2026-12-29';
+    const sample: DBWorkout[] = [
+      { id: 'w1', date: '2026-12-28', type: 'gym', title: 'Push Day', durationMin: 60, caloriesEst: 420, intensity: 'intense', created_at: '' },
+      { id: 'w2', date: '2026-12-29', type: 'gym', title: 'Leg Day', durationMin: 70, caloriesEst: 510, intensity: 'intense', created_at: '' },
+    ];
+    const rec = computeMuscleRecovery(sample, today);
+    expect(rec.legs.status).toBe('fatigued');
+    expect(rec.chest.status).toBe('recovering');
+    expect(rec.back.status).toBe('fresh');
+
+    const rank = computeWorkoutRank(sample);
+    expect(rank.name).toBe('Mover');
+    expect(rank.totalMinutes).toBe(130);
+
+    const prs = computePersonalRecords(sample);
+    expect(prs.longestMin).toBe(70);
+    expect(prs.maxCalories).toBe(510);
+    expect(prs.bestStreak).toBe(2);
   });
 });
