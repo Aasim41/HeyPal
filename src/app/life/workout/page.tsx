@@ -82,6 +82,7 @@ export default function WorkoutPage() {
   const [workouts, setWorkouts] = useState<DBWorkout[]>([]);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<TabView>('train');
+  const [previewPlan, setPreviewPlan] = useState<WorkoutTemplate | null>(null);
   const [activeDeck, setActiveDeck] = useState<WorkoutTemplate | null>(null);
   const [selectedCell, setSelectedCell] = useState<HeatmapCell | null>(null);
   const [customExercises, setCustomExercises] = useState<CustomExerciseItem[]>([]);
@@ -91,7 +92,7 @@ export default function WorkoutPage() {
   const [cxMuscle, setCxMuscle] = useState<MuscleGroupId>('chest');
   const [cxSets, setCxSets] = useState(3);
   const [cxReps, setCxReps] = useState(10);
-  const [cxWorkSec, setCxWorkSec] = useState(45);
+  const [cxWorkSec, setCxWorkSec] = useState(55);
   const [cxRestSec, setCxRestSec] = useState(60);
 
   // Quick Logger state
@@ -283,6 +284,15 @@ export default function WorkoutPage() {
     toast.success(`Added ${item.name}`);
   };
 
+  const openPlanPreview = (tpl: WorkoutTemplate, label?: string) => {
+    setActiveDeck(null);
+    setPreviewPlan(tpl);
+    if (typeof window !== 'undefined') {
+      window.setTimeout(() => window.scrollTo({ top: 140, behavior: 'smooth' }), 60);
+    }
+    if (label) toast.success(`Review ${tpl.name} for ${label}`);
+  };
+
   const handleStartCustomExercise = (item: CustomExerciseItem) => {
     const tpl: WorkoutTemplate = {
       id: `custom_${item.id}`,
@@ -294,8 +304,7 @@ export default function WorkoutPage() {
       muscles: [item.muscle],
       exercises: [toTemplateExercise(item)],
     };
-    setActiveDeck(tpl);
-    setActiveTab('train');
+    openPlanPreview(tpl);
   };
 
   const handleDeleteCustomExercise = (id: string) => {
@@ -319,12 +328,7 @@ export default function WorkoutPage() {
 
   const startTemplateById = (templateId: string, label?: string) => {
     const tpl = WORKOUT_TEMPLATES.find((t) => t.id === templateId) || WORKOUT_TEMPLATES[0];
-    setActiveDeck(tpl);
-    setActiveTab('train');
-    if (typeof window !== 'undefined') {
-      window.setTimeout(() => window.scrollTo({ top: 180, behavior: 'smooth' }), 80);
-    }
-    if (label) toast.success(`Starting ${tpl.name} for ${label}`);
+    openPlanPreview(tpl, label);
   };
 
   if (loading || !profile) {
@@ -463,6 +467,99 @@ export default function WorkoutPage() {
           })}
         </div>
 
+        {/* Plan Preview Card — always lists every exercise before starting */}
+        <AnimatePresence>
+          {previewPlan && !activeDeck && (
+            <motion.section
+              key={`preview-${previewPlan.id}`}
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 6 }}
+              transition={{ duration: 0.18 }}
+              className="bg-white border-2 border-[#0E2F26] rounded-3xl p-4 space-y-3"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0 space-y-1">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-[#1D7A5F]">
+                    Plan Preview · {previewPlan.exercises.length} Exercises
+                  </p>
+                  <h3 className="font-display font-bold text-lg text-[#0E2F26] leading-tight">
+                    {previewPlan.name}
+                  </h3>
+                  <p className="text-[11px] text-[#557B6D]">
+                    {previewPlan.focus} · ~{previewPlan.durationMin}m · ~
+                    {estimateWorkoutCalories(previewPlan.type, previewPlan.durationMin, previewPlan.intensity, profile.weightGoalKg || 68)} kcal
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPreviewPlan(null)}
+                  className="px-2.5 py-1 rounded-xl bg-[#EAF4F0] text-[#154C3D] text-[11px] font-bold shrink-0"
+                >
+                  Back
+                </button>
+              </div>
+
+              <div className="flex flex-wrap gap-1">
+                {previewPlan.muscles.map((m) => (
+                  <span
+                    key={m}
+                    className="px-2 py-0.5 rounded-full bg-[#F2F7F5] border border-[#D4E6DF] text-[10px] font-bold capitalize text-[#2C5B4B]"
+                  >
+                    {m}
+                  </span>
+                ))}
+              </div>
+
+              <div className="divide-y divide-[#E4EFEA] rounded-2xl bg-[#F4FAF7] border border-[#D4E6DF] px-3">
+                {previewPlan.exercises.map((ex, idx) => (
+                  <div key={`${ex.name}-${idx}`} className="py-2.5 flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span className="w-6 h-6 rounded-full bg-[#0E2F26] text-[#7CE0B9] text-[10px] font-bold flex items-center justify-center shrink-0">
+                        {idx + 1}
+                      </span>
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold text-[#0E2F26] truncate">{ex.name}</p>
+                        <p className="text-[10px] text-[#557B6D]">
+                          {ex.workSec}s work · {ex.restSec}s rest
+                        </p>
+                      </div>
+                    </div>
+                    <span className="px-2 py-0.5 rounded-full bg-white border border-[#C5DDD3] text-[10px] font-bold text-[#154C3D] shrink-0">
+                      {ex.sets}
+                    </span>
+                  </div>
+                ))}
+              </div>
+
+              <div className="flex gap-2 pt-0.5">
+                <button
+                  type="button"
+                  onClick={() => setPreviewPlan(null)}
+                  className="px-4 py-3 rounded-2xl bg-[#EAF4F0] text-[#154C3D] text-xs font-bold"
+                >
+                  Close
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const chosen = previewPlan;
+                    setPreviewPlan(null);
+                    setActiveDeck(chosen);
+                    setActiveTab('train');
+                  }}
+                  className="flex-1 py-3 rounded-2xl bg-[#0E2F26] text-[#7CE0B9] text-xs font-bold flex items-center justify-center gap-1.5 active:scale-[0.98] transition-transform"
+                >
+                  <Play className="w-3.5 h-3.5" /> Start Workout
+                </button>
+              </div>
+              <p className="text-[10px] text-center text-[#557B6D]">
+                Timer stays paused until you tap Start Set 1 inside.
+              </p>
+            </motion.section>
+          )}
+        </AnimatePresence>
+
         {/* Active Guided Session Deck (when running) */}
         <AnimatePresence>
           {activeDeck && (
@@ -497,7 +594,7 @@ export default function WorkoutPage() {
                     <p className="text-xs font-bold text-[#0E2F26] truncate">{adaptivePick.reason}</p>
                   </div>
                   <span className="px-2.5 py-1 rounded-xl bg-[#0E2F26] text-[#7CE0B9] text-[10px] font-bold shrink-0">
-                    Start
+                    Preview
                   </span>
                 </button>
               )}
@@ -652,7 +749,7 @@ export default function WorkoutPage() {
                       </label>
                       <label className="space-y-0.5">
                         <span>Work(s)</span>
-                        <input type="number" min={15} max={180} value={cxWorkSec} onChange={(e) => setCxWorkSec(Number(e.target.value) || 45)} className="w-full rounded-lg bg-white border border-[#C5DDD3] px-2 py-1 text-xs text-[#0E2F26] outline-none" />
+                        <input type="number" min={15} max={180} value={cxWorkSec} onChange={(e) => setCxWorkSec(Number(e.target.value) || 55)} className="w-full rounded-lg bg-white border border-[#C5DDD3] px-2 py-1 text-xs text-[#0E2F26] outline-none" />
                       </label>
                       <label className="space-y-0.5">
                         <span>Rest(s)</span>
@@ -685,7 +782,7 @@ export default function WorkoutPage() {
                             onClick={() => handleStartCustomExercise(cx)}
                             className="px-2.5 py-1 rounded-lg bg-[#EAF4F0] text-[#154C3D] text-[10px] font-bold"
                           >
-                            Start
+                            Preview
                           </button>
                           <button
                             type="button"
