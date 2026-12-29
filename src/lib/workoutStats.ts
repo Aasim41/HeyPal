@@ -90,11 +90,31 @@ export const MUSCLE_GROUPS: MuscleGroupMeta[] = [
   },
 ];
 
+export type ExerciseDemoKind =
+  | 'pushup'
+  | 'press'
+  | 'pull'
+  | 'row'
+  | 'squat'
+  | 'hinge'
+  | 'lunge'
+  | 'curl'
+  | 'raise'
+  | 'plank'
+  | 'core'
+  | 'jump'
+  | 'calf'
+  | 'stretch';
+
 export interface WorkoutTemplateExercise {
   name: string;
   sets: string;
   setCount: number;
+  workSec: number;
   restSec: number;
+  demoKind: ExerciseDemoKind;
+  formCues: [string, string, string];
+  videoQuery: string;
 }
 
 export interface WorkoutTemplate {
@@ -118,11 +138,56 @@ export const WORKOUT_TEMPLATES: WorkoutTemplate[] = [
     focus: 'Chest, Shoulders & Triceps',
     muscles: ['chest', 'shoulders', 'arms'],
     exercises: [
-      { name: 'Bench / Push-Ups', sets: '3 × 10–12', setCount: 3, restSec: 90 },
-      { name: 'Overhead Press', sets: '3 × 10', setCount: 3, restSec: 90 },
-      { name: 'Incline Dumbbell Press', sets: '3 × 12', setCount: 3, restSec: 60 },
-      { name: 'Lateral Raises', sets: '3 × 15', setCount: 3, restSec: 45 },
-      { name: 'Tricep Dips / Pushdown', sets: '3 × 12', setCount: 3, restSec: 60 },
+      {
+        name: 'Bench / Push-Ups',
+        sets: '3 × 10–12',
+        setCount: 3,
+        workSec: 45,
+        restSec: 90,
+        demoKind: 'pushup',
+        formCues: ['Brace core & keep body straight', 'Elbows tucked at 45° angle', 'Lower controlled, press explosively'],
+        videoQuery: 'bench press push up proper form tutorial',
+      },
+      {
+        name: 'Overhead Press',
+        sets: '3 × 10',
+        setCount: 3,
+        workSec: 45,
+        restSec: 90,
+        demoKind: 'press',
+        formCues: ['Squeeze glutes & avoid arching back', 'Press bar straight over mid-foot', 'Full lockout at top, slow lower'],
+        videoQuery: 'overhead dumbbell shoulder press proper form',
+      },
+      {
+        name: 'Incline Dumbbell Press',
+        sets: '3 × 12',
+        setCount: 3,
+        workSec: 45,
+        restSec: 60,
+        demoKind: 'press',
+        formCues: ['Pin shoulder blades to bench', 'Lower dumbbells to upper chest', 'Drive up without clanging weights'],
+        videoQuery: 'incline dumbbell press proper form tutorial',
+      },
+      {
+        name: 'Lateral Raises',
+        sets: '3 × 15',
+        setCount: 3,
+        workSec: 40,
+        restSec: 45,
+        demoKind: 'raise',
+        formCues: ['Soft bend in both elbows', 'Raise arms to shoulder height only', 'Control the descent for 2 seconds'],
+        videoQuery: 'dumbbell lateral raise proper form tutorial',
+      },
+      {
+        name: 'Tricep Dips / Pushdown',
+        sets: '3 × 12',
+        setCount: 3,
+        workSec: 40,
+        restSec: 60,
+        demoKind: 'pushup',
+        formCues: ['Keep elbows pinned close to ribs', 'Avoid shrugging your shoulders', 'Full squeeze at lockout'],
+        videoQuery: 'tricep pushdown dips proper form tutorial',
+      },
     ],
   },
   {
@@ -134,11 +199,56 @@ export const WORKOUT_TEMPLATES: WorkoutTemplate[] = [
     focus: 'Back & Biceps',
     muscles: ['back', 'arms', 'shoulders'],
     exercises: [
-      { name: 'Pull-Ups / Lat Pulldown', sets: '3 × 8–12', setCount: 3, restSec: 90 },
-      { name: 'Seated / Bent Row', sets: '3 × 10', setCount: 3, restSec: 90 },
-      { name: 'Face Pulls', sets: '3 × 15', setCount: 3, restSec: 60 },
-      { name: 'Bicep Curls', sets: '3 × 12', setCount: 3, restSec: 60 },
-      { name: 'Hammer Curls', sets: '2 × 12', setCount: 2, restSec: 45 },
+      {
+        name: 'Pull-Ups / Lat Pulldown',
+        sets: '3 × 8–12',
+        setCount: 3,
+        workSec: 45,
+        restSec: 90,
+        demoKind: 'pull',
+        formCues: ['Start by depressing shoulders down', 'Pull chest toward bar / handle', 'Control stretch all the way up'],
+        videoQuery: 'lat pulldown pull up proper form tutorial',
+      },
+      {
+        name: 'Seated / Bent Row',
+        sets: '3 × 10',
+        setCount: 3,
+        workSec: 45,
+        restSec: 90,
+        demoKind: 'row',
+        formCues: ['Keep flat neutral spine', 'Drive elbows back past ribs', 'Pause 1 second squeezing shoulder blades'],
+        videoQuery: 'seated cable row bent over row proper form',
+      },
+      {
+        name: 'Face Pulls',
+        sets: '3 × 15',
+        setCount: 3,
+        workSec: 40,
+        restSec: 60,
+        demoKind: 'row',
+        formCues: ['Pull rope toward forehead height', 'Externally rotate thumbs behind ears', 'Keep torso completely still'],
+        videoQuery: 'cable face pulls proper form tutorial',
+      },
+      {
+        name: 'Bicep Curls',
+        sets: '3 × 12',
+        setCount: 3,
+        workSec: 40,
+        restSec: 60,
+        demoKind: 'curl',
+        formCues: ['Pin elbows strictly at your sides', 'Zero swinging or lower-back heave', 'Squeeze top, lower slowly'],
+        videoQuery: 'dumbbell bicep curl proper form tutorial',
+      },
+      {
+        name: 'Hammer Curls',
+        sets: '2 × 12',
+        setCount: 2,
+        workSec: 40,
+        restSec: 45,
+        demoKind: 'curl',
+        formCues: ['Keep palms facing each other', 'Move only from the elbow joint', 'Stop just before shoulders'],
+        videoQuery: 'hammer curls proper form tutorial',
+      },
     ],
   },
   {
@@ -150,11 +260,56 @@ export const WORKOUT_TEMPLATES: WorkoutTemplate[] = [
     focus: 'Quads, Hamstrings & Glutes',
     muscles: ['legs', 'glutes', 'core'],
     exercises: [
-      { name: 'Squats', sets: '4 × 8–10', setCount: 4, restSec: 120 },
-      { name: 'Romanian Deadlift', sets: '3 × 10', setCount: 3, restSec: 90 },
-      { name: 'Walking Lunges', sets: '3 × 12/leg', setCount: 3, restSec: 60 },
-      { name: 'Leg Curl / Glute Bridge', sets: '3 × 12', setCount: 3, restSec: 60 },
-      { name: 'Calf Raises', sets: '3 × 15', setCount: 3, restSec: 45 },
+      {
+        name: 'Squats',
+        sets: '4 × 8–10',
+        setCount: 4,
+        workSec: 50,
+        restSec: 120,
+        demoKind: 'squat',
+        formCues: ['Keep chest proud & heels grounded', 'Knees track in line with toes', 'Break parallel if mobility allows'],
+        videoQuery: 'barbell goblet squat proper form tutorial',
+      },
+      {
+        name: 'Romanian Deadlift',
+        sets: '3 × 10',
+        setCount: 3,
+        workSec: 45,
+        restSec: 90,
+        demoKind: 'hinge',
+        formCues: ['Push hips straight back first', 'Slide weight tightly along thighs', 'Keep spine rigid, stop at hamstring stretch'],
+        videoQuery: 'romanian deadlift rdl proper form tutorial',
+      },
+      {
+        name: 'Walking Lunges',
+        sets: '3 × 12/leg',
+        setCount: 3,
+        workSec: 50,
+        restSec: 60,
+        demoKind: 'lunge',
+        formCues: ['Keep torso tall & core braced', 'Front shin nearly vertical at bottom', 'Drive through whole front foot'],
+        videoQuery: 'walking lunges proper form tutorial',
+      },
+      {
+        name: 'Leg Curl / Glute Bridge',
+        sets: '3 × 12',
+        setCount: 3,
+        workSec: 40,
+        restSec: 60,
+        demoKind: 'hinge',
+        formCues: ['Drive hips up squeezing glutes hard', 'Avoid hyperextending lower back', 'Hold 1s at peak contraction'],
+        videoQuery: 'glute bridge hamstring curl proper form',
+      },
+      {
+        name: 'Calf Raises',
+        sets: '3 × 15',
+        setCount: 3,
+        workSec: 35,
+        restSec: 45,
+        demoKind: 'calf',
+        formCues: ['Full deep stretch at the bottom', 'Pause 1s high on balls of feet', 'Zero bouncing for clean tension'],
+        videoQuery: 'standing calf raise proper form tutorial',
+      },
     ],
   },
   {
@@ -166,11 +321,56 @@ export const WORKOUT_TEMPLATES: WorkoutTemplate[] = [
     focus: 'Cardio & Conditioning',
     muscles: ['legs', 'core', 'shoulders', 'glutes'],
     exercises: [
-      { name: 'Jumping Jacks', sets: '3 × 40s', setCount: 3, restSec: 20 },
-      { name: 'Mountain Climbers', sets: '3 × 40s', setCount: 3, restSec: 20 },
-      { name: 'Bodyweight Squats', sets: '3 × 40s', setCount: 3, restSec: 20 },
-      { name: 'Burpees', sets: '3 × 30s', setCount: 3, restSec: 30 },
-      { name: 'High Knees', sets: '3 × 40s', setCount: 3, restSec: 20 },
+      {
+        name: 'Jumping Jacks',
+        sets: '3 × 40s',
+        setCount: 3,
+        workSec: 40,
+        restSec: 20,
+        demoKind: 'jump',
+        formCues: ['Land softly on balls of feet', 'Full arm sweep overhead', 'Keep steady breathing rhythm'],
+        videoQuery: 'jumping jacks proper form tutorial',
+      },
+      {
+        name: 'Mountain Climbers',
+        sets: '3 × 40s',
+        setCount: 3,
+        workSec: 40,
+        restSec: 20,
+        demoKind: 'plank',
+        formCues: ['Hands stacked directly under shoulders', 'Keep hips level — avoid bouncing up', 'Drive knees fast toward chest'],
+        videoQuery: 'mountain climbers proper form tutorial',
+      },
+      {
+        name: 'Bodyweight Squats',
+        sets: '3 × 40s',
+        setCount: 3,
+        workSec: 40,
+        restSec: 20,
+        demoKind: 'squat',
+        formCues: ['Hips sit back and down evenly', 'Keep knees pushed slightly outward', 'Stand tall & squeeze glutes'],
+        videoQuery: 'bodyweight squat proper form tutorial',
+      },
+      {
+        name: 'Burpees',
+        sets: '3 × 30s',
+        setCount: 3,
+        workSec: 30,
+        restSec: 30,
+        demoKind: 'jump',
+        formCues: ['Brace core when kicking legs back', 'Land feet flat before jumping', 'Prioritize clean pace over sloppiness'],
+        videoQuery: 'burpees proper form tutorial',
+      },
+      {
+        name: 'High Knees',
+        sets: '3 × 40s',
+        setCount: 3,
+        workSec: 40,
+        restSec: 20,
+        demoKind: 'jump',
+        formCues: ['Pump arms opposite your knees', 'Bring knees up to hip height', 'Stay tall, lean slightly forward'],
+        videoQuery: 'high knees exercise proper form tutorial',
+      },
     ],
   },
   {
@@ -182,10 +382,46 @@ export const WORKOUT_TEMPLATES: WorkoutTemplate[] = [
     focus: 'Abs & Stability',
     muscles: ['core'],
     exercises: [
-      { name: 'Forearm Plank', sets: '3 × 45s', setCount: 3, restSec: 30 },
-      { name: 'Dead Bug', sets: '3 × 10/side', setCount: 3, restSec: 30 },
-      { name: 'Russian Twists', sets: '3 × 16', setCount: 3, restSec: 30 },
-      { name: 'Leg Raises', sets: '3 × 12', setCount: 3, restSec: 45 },
+      {
+        name: 'Forearm Plank',
+        sets: '3 × 45s',
+        setCount: 3,
+        workSec: 45,
+        restSec: 30,
+        demoKind: 'plank',
+        formCues: ['Tuck tailbone & squeeze glutes', 'Elbows directly under shoulders', 'Breathe steadily through nose'],
+        videoQuery: 'forearm plank proper form tutorial',
+      },
+      {
+        name: 'Dead Bug',
+        sets: '3 × 10/side',
+        setCount: 3,
+        workSec: 40,
+        restSec: 30,
+        demoKind: 'core',
+        formCues: ['Press lower back flat into floor', 'Extend opposite arm & leg slowly', 'Exhale as limbs reach out'],
+        videoQuery: 'dead bug exercise proper form tutorial',
+      },
+      {
+        name: 'Russian Twists',
+        sets: '3 × 16',
+        setCount: 3,
+        workSec: 40,
+        restSec: 30,
+        demoKind: 'core',
+        formCues: ['Rotate from ribs, not just hands', 'Keep chest lifted & neck relaxed', 'Move slowly with control'],
+        videoQuery: 'russian twists proper form tutorial',
+      },
+      {
+        name: 'Leg Raises',
+        sets: '3 × 12',
+        setCount: 3,
+        workSec: 40,
+        restSec: 45,
+        demoKind: 'core',
+        formCues: ['Glue lower back to the mat', 'Lower legs only as far as control holds', 'Zero momentum on the lift'],
+        videoQuery: 'lying leg raises proper form tutorial',
+      },
     ],
   },
   {
@@ -197,10 +433,46 @@ export const WORKOUT_TEMPLATES: WorkoutTemplate[] = [
     focus: 'Recovery & Flexibility',
     muscles: ['back', 'glutes', 'legs', 'shoulders'],
     exercises: [
-      { name: 'Cat-Cow', sets: '2 × 60s', setCount: 2, restSec: 15 },
-      { name: 'World’s Greatest Stretch', sets: '2 × 5/side', setCount: 2, restSec: 15 },
-      { name: 'Downward Dog', sets: '2 × 45s', setCount: 2, restSec: 15 },
-      { name: 'Child’s Pose', sets: '1 × 60s', setCount: 1, restSec: 0 },
+      {
+        name: 'Cat-Cow',
+        sets: '2 × 60s',
+        setCount: 2,
+        workSec: 60,
+        restSec: 15,
+        demoKind: 'stretch',
+        formCues: ['Inhale as belly drops gently', 'Exhale rounding upper back high', 'Sync every rep with slow breath'],
+        videoQuery: 'cat cow stretch proper form tutorial',
+      },
+      {
+        name: 'World’s Greatest Stretch',
+        sets: '2 × 5/side',
+        setCount: 2,
+        workSec: 50,
+        restSec: 15,
+        demoKind: 'lunge',
+        formCues: ['Long lunge with back knee elevated', 'Open chest toward front knee', 'Exhale deeper into each twist'],
+        videoQuery: 'worlds greatest stretch proper form',
+      },
+      {
+        name: 'Downward Dog',
+        sets: '2 × 45s',
+        setCount: 2,
+        workSec: 45,
+        restSec: 15,
+        demoKind: 'stretch',
+        formCues: ['Push floor away lengthening spine', 'Pedal heels lightly to open calves', 'Relax neck between upper arms'],
+        videoQuery: 'downward facing dog proper form',
+      },
+      {
+        name: 'Child’s Pose',
+        sets: '1 × 60s',
+        setCount: 1,
+        workSec: 60,
+        restSec: 0,
+        demoKind: 'stretch',
+        formCues: ['Sit hips comfortably back to heels', 'Walk fingertips forward gently', 'Slow deep belly breaths'],
+        videoQuery: 'childs pose stretch proper form',
+      },
     ],
   },
 ];

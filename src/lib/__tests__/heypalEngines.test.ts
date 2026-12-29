@@ -26,6 +26,12 @@ import {
   computeWorkoutRank,
   estimateWorkoutCalories,
 } from '../workoutStats';
+import {
+  computeProgressiveOverload,
+  estimate1Rm,
+  inferDemoKindFromMuscle,
+  pickAdaptiveSuggestion,
+} from '../workoutAdaptive';
 import type { DBHabit, DBTransaction, DBWorkout } from '../db';
 
 describe('Health & Unit Calculations (koraStore)', () => {
@@ -337,5 +343,29 @@ describe('Workout Engine (workoutStats)', () => {
     expect(prs.longestMin).toBe(70);
     expect(prs.maxCalories).toBe(510);
     expect(prs.bestStreak).toBe(2);
+  });
+
+  it('computes progressive overload, 1RM, and adaptive muscle suggestion', () => {
+    expect(estimate1Rm(60, 10)).toBe(80);
+    const base = { exerciseName: 'Squats', date: '2026-12-28', ts: 200 };
+    const easy = computeProgressiveOverload('Squats', [{ ...base, weightKg: 60, reps: 10, effort: 'easy' }]);
+    expect(easy.nextWeightKg).toBe(65); // compound lower +5 kg
+
+    const good = computeProgressiveOverload('Bicep Curls', [{ exerciseName: 'Bicep Curls', weightKg: 10, reps: 10, effort: 'good', date: '2026-12-28', ts: 200 }]);
+    expect(good.nextReps).toBe(11);
+
+    const hardTwice = computeProgressiveOverload('Bicep Curls', [
+      { exerciseName: 'Bicep Curls', weightKg: 15, reps: 8, effort: 'hard', date: '2026-12-29', ts: 300 },
+      { exerciseName: 'Bicep Curls', weightKg: 15, reps: 8, effort: 'hard', date: '2026-12-26', ts: 100 },
+    ]);
+    expect(hardTwice.nextWeightKg).toBe(12.5); // light deload after 2 hard sessions
+
+    expect(inferDemoKindFromMuscle('Cable Fly', 'chest')).toBe('raise');
+    const rec = computeMuscleRecovery(
+      [{ id: 'w1', date: '2026-12-29', type: 'gym', title: 'Leg Day', durationMin: 45, caloriesEst: 320, intensity: 'intense', created_at: '' }],
+      '2026-12-29'
+    );
+    const pick = pickAdaptiveSuggestion(rec);
+    expect(pick.muscle).not.toBe('legs');
   });
 });

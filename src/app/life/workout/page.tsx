@@ -43,10 +43,23 @@ import {
   computeWeeklyWorkoutStats,
   computeWorkoutRank,
   estimateWorkoutCalories,
+  MUSCLE_GROUPS,
   WORKOUT_TEMPLATES,
   type HeatmapCell,
+  type MuscleGroupId,
   type WorkoutTemplate,
 } from '@/lib/workoutStats';
+import {
+  computeBest1RmByExercise,
+  inferDemoKindFromMuscle,
+  loadCustomExercises,
+  loadExerciseHistory,
+  pickAdaptiveSuggestion,
+  saveCustomExercises,
+  toTemplateExercise,
+  type CustomExerciseItem,
+  type ExerciseSetLog,
+} from '@/lib/workoutAdaptive';
 import toast from 'react-hot-toast';
 
 const WORKOUT_TYPES: Array<{ id: WorkoutType; label: string; icon: React.ComponentType<{ className?: string }> }> = [
@@ -71,6 +84,15 @@ export default function WorkoutPage() {
   const [activeTab, setActiveTab] = useState<TabView>('train');
   const [activeDeck, setActiveDeck] = useState<WorkoutTemplate | null>(null);
   const [selectedCell, setSelectedCell] = useState<HeatmapCell | null>(null);
+  const [customExercises, setCustomExercises] = useState<CustomExerciseItem[]>([]);
+  const [exerciseLogs, setExerciseLogs] = useState<ExerciseSetLog[]>([]);
+  const [showAddCustom, setShowAddCustom] = useState(false);
+  const [cxName, setCxName] = useState('');
+  const [cxMuscle, setCxMuscle] = useState<MuscleGroupId>('chest');
+  const [cxSets, setCxSets] = useState(3);
+  const [cxReps, setCxReps] = useState(10);
+  const [cxWorkSec, setCxWorkSec] = useState(45);
+  const [cxRestSec, setCxRestSec] = useState(60);
 
   // Quick Logger state
   const [type, setType] = useState<WorkoutType>('gym');
@@ -96,6 +118,8 @@ export default function WorkoutPage() {
       list.sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.created_at || '').localeCompare(a.created_at || ''));
       setProfile(p);
       setWorkouts(list);
+      setCustomExercises(loadCustomExercises());
+      setExerciseLogs(loadExerciseHistory());
     } finally {
       setLoading(false);
     }
@@ -141,6 +165,8 @@ export default function WorkoutPage() {
   const rank = useMemo(() => computeWorkoutRank(workouts), [workouts]);
   const prs = useMemo(() => computePersonalRecords(workouts), [workouts]);
   const heatmap = useMemo(() => buildWorkoutHeatmap(workouts, 70, today), [workouts, today]);
+  const adaptivePick = useMemo(() => pickAdaptiveSuggestion(recovery), [recovery]);
+  const best1Rms = useMemo(() => computeBest1RmByExercise(exerciseLogs), [exerciseLogs]);
 
   const estCalories = useMemo(
     () => estimateWorkoutCalories(type, durationMin, intensity, profile?.weightGoalKg || 68),
@@ -225,10 +251,58 @@ export default function WorkoutPage() {
         50
       );
       setActiveDeck(null);
+      setExerciseLogs(loadExerciseHistory());
       setActiveTab('train');
     } catch {
       toast.error('Could not finish session');
     }
+  };
+
+  const handleAddCustomExercise = () => {
+    const trimmed = cxName.trim();
+    if (!trimmed) {
+      toast.error('Enter an exercise name');
+      return;
+    }
+    const item: CustomExerciseItem = {
+      id: generateId(),
+      name: trimmed,
+      muscle: cxMuscle,
+      setCount: Math.max(1, Math.min(8, cxSets)),
+      targetReps: Math.max(1, Math.min(50, cxReps)),
+      workSec: Math.max(15, Math.min(180, cxWorkSec)),
+      restSec: Math.max(0, Math.min(240, cxRestSec)),
+      demoKind: inferDemoKindFromMuscle(trimmed, cxMuscle),
+      createdAt: nowISO(),
+    };
+    const next = [item, ...customExercises];
+    setCustomExercises(next);
+    saveCustomExercises(next);
+    setCxName('');
+    setShowAddCustom(false);
+    toast.success(`Added ${item.name}`);
+  };
+
+  const handleStartCustomExercise = (item: CustomExerciseItem) => {
+    const tpl: WorkoutTemplate = {
+      id: `custom_${item.id}`,
+      name: item.name,
+      type: item.muscle === 'core' ? 'stretching' : 'gym',
+      durationMin: Math.max(5, Math.round((item.setCount * (item.workSec + item.restSec)) / 60)),
+      intensity: 'moderate',
+      focus: `Custom · ${item.muscle}`,
+      muscles: [item.muscle],
+      exercises: [toTemplateExercise(item)],
+    };
+    setActiveDeck(tpl);
+    setActiveTab('train');
+  };
+
+  const handleDeleteCustomExercise = (id: string) => {
+    const next = customExercises.filter((x) => x.id !== id);
+    setCustomExercises(next);
+    saveCustomExercises(next);
+    toast.success('Exercise removed');
   };
 
   const handleDeleteWorkout = async (id: string) => {
@@ -247,6 +321,9 @@ export default function WorkoutPage() {
     const tpl = WORKOUT_TEMPLATES.find((t) => t.id === templateId) || WORKOUT_TEMPLATES[0];
     setActiveDeck(tpl);
     setActiveTab('train');
+    if (typeof window !== 'undefined') {
+      window.setTimeout(() => window.scrollTo({ top: 180, behavior: 'smooth' }), 80);
+    }
     if (label) toast.success(`Starting ${tpl.name} for ${label}`);
   };
 
@@ -408,6 +485,23 @@ export default function WorkoutPage() {
               transition={{ duration: 0.18 }}
               className="space-y-3.5"
             >
+              {/* Quiet Adaptive Next-Workout Banner */}
+              {!activeDeck && (
+                <button
+                  type="button"
+                  onClick={() => startTemplateById(adaptivePick.templateId, adaptivePick.label)}
+                  className="w-full bg-white border border-[#C2DCD2] rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2 text-left active:scale-[0.99] transition-transform"
+                >
+                  <div className="min-w-0">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-[#1D7A5F]">Adaptive Pick</p>
+                    <p className="text-xs font-bold text-[#0E2F26] truncate">{adaptivePick.reason}</p>
+                  </div>
+                  <span className="px-2.5 py-1 rounded-xl bg-[#0E2F26] text-[#7CE0B9] text-[10px] font-bold shrink-0">
+                    Start
+                  </span>
+                </button>
+              )}
+
               {/* Interactive Front/Back Muscle Recovery Map */}
               <MuscleRecoveryMap
                 recovery={recovery}
@@ -511,6 +605,105 @@ export default function WorkoutPage() {
               transition={{ duration: 0.18 }}
               className="space-y-2.5"
             >
+              {/* Custom Exercises (Add Your Own) */}
+              <div className="bg-white border border-[#C2DCD2] rounded-3xl p-4 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-sm font-bold text-[#0E2F26]">My Exercises</h3>
+                  <button
+                    type="button"
+                    onClick={() => setShowAddCustom((v) => !v)}
+                    className="px-2.5 py-1 rounded-full bg-[#0E2F26] text-[#7CE0B9] text-[10px] font-bold flex items-center gap-1"
+                  >
+                    <Plus className="w-3 h-3" /> {showAddCustom ? 'Close' : 'Add Exercise'}
+                  </button>
+                </div>
+
+                {showAddCustom && (
+                  <div className="rounded-2xl bg-[#F4FAF7] border border-[#C5DDD3] p-3 space-y-2">
+                    <input
+                      type="text"
+                      value={cxName}
+                      onChange={(e) => setCxName(e.target.value)}
+                      placeholder="Exercise name (e.g. Cable Fly)"
+                      className="w-full rounded-xl bg-white border border-[#C5DDD3] px-3 py-2 text-xs font-medium text-[#0E2F26] outline-none"
+                    />
+                    <div className="flex flex-wrap gap-1">
+                      {MUSCLE_GROUPS.map((m) => (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() => setCxMuscle(m.id)}
+                          className={`px-2 py-1 rounded-lg text-[10px] font-bold border ${
+                            cxMuscle === m.id ? 'bg-[#1D7A5F] border-[#1D7A5F] text-white' : 'bg-white border-[#C5DDD3] text-[#3C6658]'
+                          }`}
+                        >
+                          {m.label}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="grid grid-cols-4 gap-1.5 text-[10px] font-bold text-[#3C6658]">
+                      <label className="space-y-0.5">
+                        <span>Sets</span>
+                        <input type="number" min={1} max={8} value={cxSets} onChange={(e) => setCxSets(Number(e.target.value) || 3)} className="w-full rounded-lg bg-white border border-[#C5DDD3] px-2 py-1 text-xs text-[#0E2F26] outline-none" />
+                      </label>
+                      <label className="space-y-0.5">
+                        <span>Reps</span>
+                        <input type="number" min={1} max={50} value={cxReps} onChange={(e) => setCxReps(Number(e.target.value) || 10)} className="w-full rounded-lg bg-white border border-[#C5DDD3] px-2 py-1 text-xs text-[#0E2F26] outline-none" />
+                      </label>
+                      <label className="space-y-0.5">
+                        <span>Work(s)</span>
+                        <input type="number" min={15} max={180} value={cxWorkSec} onChange={(e) => setCxWorkSec(Number(e.target.value) || 45)} className="w-full rounded-lg bg-white border border-[#C5DDD3] px-2 py-1 text-xs text-[#0E2F26] outline-none" />
+                      </label>
+                      <label className="space-y-0.5">
+                        <span>Rest(s)</span>
+                        <input type="number" min={0} max={240} value={cxRestSec} onChange={(e) => setCxRestSec(Number(e.target.value) || 60)} className="w-full rounded-lg bg-white border border-[#C5DDD3] px-2 py-1 text-xs text-[#0E2F26] outline-none" />
+                      </label>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleAddCustomExercise}
+                      className="w-full py-2 rounded-xl bg-[#1D7A5F] text-white text-xs font-bold"
+                    >
+                      Save Exercise
+                    </button>
+                  </div>
+                )}
+
+                {customExercises.length > 0 ? (
+                  <div className="divide-y divide-[#E4EFEA]">
+                    {customExercises.map((cx) => (
+                      <div key={cx.id} className="py-2 flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-[#0E2F26] truncate">{cx.name}</p>
+                          <p className="text-[10px] text-[#557B6D] capitalize">
+                            {cx.muscle} · {cx.setCount}×{cx.targetReps} · {cx.workSec}s/{cx.restSec}s
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => handleStartCustomExercise(cx)}
+                            className="px-2.5 py-1 rounded-lg bg-[#EAF4F0] text-[#154C3D] text-[10px] font-bold"
+                          >
+                            Start
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteCustomExercise(cx.id)}
+                            className="p-1 rounded-lg text-[#9A7A68]"
+                            aria-label="Delete custom exercise"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-[11px] text-[#608577]">Add your own gym or bodyweight moves with auto-timers and overload tracking.</p>
+                )}
+              </div>
+
               {WORKOUT_TEMPLATES.map((tpl) => {
                 const tplBurn = estimateWorkoutCalories(tpl.type, tpl.durationMin, tpl.intensity, profile.weightGoalKg || 68);
                 const pips = tpl.intensity === 'intense' ? 3 : tpl.intensity === 'moderate' ? 2 : 1;
@@ -738,6 +931,28 @@ export default function WorkoutPage() {
                   </div>
                 )}
               </div>
+
+              {/* Progressive Overload Best 1RM Tracker */}
+              {best1Rms.length > 0 && (
+                <div className="bg-white border border-[#C2DCD2] rounded-3xl p-4 space-y-2.5">
+                  <h3 className="text-sm font-bold text-[#0E2F26]">Strength Progress (Est. 1RM)</h3>
+                  <div className="divide-y divide-[#E4EFEA]">
+                    {best1Rms.map((item) => (
+                      <div key={item.name} className="py-2 flex items-center justify-between text-xs">
+                        <div className="min-w-0">
+                          <p className="font-bold text-[#0E2F26] truncate">{item.name}</p>
+                          <p className="text-[10px] text-[#557B6D]">
+                            Last: {item.lastWeight} kg × {item.lastReps}
+                          </p>
+                        </div>
+                        <span className="px-2.5 py-1 rounded-full bg-[#EAF4F0] text-[#154C3D] text-[11px] font-bold shrink-0">
+                          {item.best1Rm} kg
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               {/* History List */}
               <div className="bg-white border border-[#C2DCD2] rounded-3xl p-4 space-y-2">

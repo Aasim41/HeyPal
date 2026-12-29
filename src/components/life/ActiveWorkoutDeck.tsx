@@ -8,13 +8,26 @@ import {
   ChevronRight,
   Flame,
   Flag,
+  Pause,
+  Play,
+  Plus,
+  SkipForward,
   Timer,
   X,
 } from 'lucide-react';
+import { CircularProgress } from '@/components/CircularProgress';
+import { ExerciseFormPlayer } from '@/components/life/ExerciseFormPlayer';
 import {
   estimateWorkoutCalories,
   type WorkoutTemplate,
 } from '@/lib/workoutStats';
+import {
+  computeProgressiveOverload,
+  loadExerciseHistory,
+  saveExerciseSetLogs,
+  type ExerciseSetLog,
+  type SetEffort,
+} from '@/lib/workoutAdaptive';
 import { workoutAudio } from '@/lib/workoutAudio';
 
 interface ActiveWorkoutDeckProps {
@@ -29,74 +42,212 @@ interface ActiveWorkoutDeckProps {
   }) => void;
 }
 
+type Phase = 'work' | 'rest';
+
+/**
+ * Hands-free auto-advancing workout engine:
+ * Starts Set 1 immediately -> counts down Work timer -> marks set done -> runs Rest timer
+ * -> automatically redirects to next Set or next Exercise -> finishes & saves with confetti!
+ */
 export function ActiveWorkoutDeck({
   template,
   weightKg,
   onCancel,
   onFinish,
 }: ActiveWorkoutDeckProps) {
-  const [stepIdx, setStepIdx] = useState(0);
+  const [exIdx, setExIdx] = useState(0);
+  const [setIdx, setSetIdx] = useState(0);
+  const [phase, setPhase] = useState<Phase>('work');
+  const [phaseTotalSec, setPhaseTotalSec] = useState(template.exercises[0]?.workSec || 45);
+  const [phaseRemaining, setPhaseRemaining] = useState(template.exercises[0]?.workSec || 45);
+  const [running, setRunning] = useState(true);
+  const [autoAdvance, setAutoAdvance] = useState(true);
   const [elapsedSec, setElapsedSec] = useState(0);
-  const [restRemaining, setRestRemaining] = useState(0);
   const [doneMap, setDoneMap] = useState<Record<string, boolean>>({});
   const [weightsMap, setWeightsMap] = useState<Record<string, number>>({});
   const [repsMap, setRepsMap] = useState<Record<string, number>>({});
+  const [effortMap, setEffortMap] = useState<Record<string, SetEffort>>({});
+  const [historyLogs, setHistoryLogs] = useState<ExerciseSetLog[]>([]);
+  const [sessionSetLogs, setSessionSetLogs] = useState<ExerciseSetLog[]>([]);
 
   useEffect(() => {
-    const id = window.setInterval(() => {
-      setElapsedSec((s) => s + 1);
-      setRestRemaining((r) => {
-        if (r <= 0) return 0;
-        if (r <= 4 && r > 1) workoutAudio.countdownTick();
-        if (r === 1) workoutAudio.restDone();
-        return r - 1;
-      });
-    }, 1000);
-    return () => window.clearInterval(id);
+    setHistoryLogs(loadExerciseHistory());
   }, []);
 
   const totalSets = template.exercises.reduce((s, e) => s + e.setCount, 0);
   const completedSets = Object.values(doneMap).filter(Boolean).length;
-  const elapsedMin = Math.max(1, Math.round(elapsedSec / 60));
-  const liveCalories = estimateWorkoutCalories(
-    template.type,
-    Math.max(1, elapsedSec / 60),
-    template.intensity,
-    weightKg
-  );
+  const curEx = template.exercises[exIdx] || template.exercises[0];
 
-  const curEx = template.exercises[stepIdx] || template.exercises[0];
-  const progressPct = totalSets > 0 ? Math.round((completedSets / totalSets) * 100) : 0;
-
-  const formatMMSS = (s: number) => {
-    const m = Math.floor(s / 60);
-    const sec = s % 60;
-    return `${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}`;
+  const getNextPointer = (fromEx: number, fromSet: number): { nextEx: number; nextSet: number } | null => {
+    const ex = template.exercises[fromEx];
+    if (!ex) return null;
+    if (fromSet + 1 < ex.setCount) return { nextEx: fromEx, nextSet: fromSet + 1 };
+    if (fromEx + 1 < template.exercises.length) return { nextEx: fromEx + 1, nextSet: 0 };
+    return null;
   };
 
-  const toggleSet = (exIdx: number, setIdx: number, restSec: number) => {
+  const finishSession = (extraDoneKey?: string) => {
+    if (sessionSetLogs.length > 0) {
+      saveExerciseSetLogs(sessionSetLogs);
+    }
+    const finalDone = extraDoneKey ? { ...doneMap, [extraDoneKey]: true } : doneMap;
+    const countDone = Object.values(finalDone).filter(Boolean).length;
+    const mins = Math.max(1, Math.round(elapsedSec / 60));
+    const cal = Math.max(
+      estimateWorkoutCalories(template.type, Math.max(mins, 1), template.intensity, weightKg),
+      estimateWorkoutCalories(template.type, Math.max(mins, 5), template.intensity, weightKg)
+    );
+    onFinish({
+      durationMin: Math.max(mins, Math.round((countDone / Math.max(1, totalSets)) * template.durationMin) || mins),
+      caloriesEst: cal,
+      completedSets: countDone,
+      totalSets,
+    });
+  };
+
+  const completeCurrentSet = () => {
     const key = `${exIdx}_${setIdx}`;
-    const next = !doneMap[key];
-    setDoneMap((prev) => ({ ...prev, [key]: next }));
-    if (next) {
-      workoutAudio.setTick();
-      if (restSec > 0) setRestRemaining(restSec);
+    const overloadNow = computeProgressiveOverload(curEx.name, historyLogs);
+    const chosenWeight = weightsMap[key] ?? overloadNow.nextWeightKg;
+    const chosenReps = repsMap[key] ?? overloadNow.nextReps;
+    const chosenEffort: SetEffort = effortMap[key] ?? 'good';
+    const setLog: ExerciseSetLog = {
+      exerciseName: curEx.name,
+      weightKg: chosenWeight,
+      reps: chosenReps,
+      effort: chosenEffort,
+      date: new Date().toISOString().slice(0, 10),
+      ts: Date.now(),
+    };
+    setSessionSetLogs((prev) => [setLog, ...prev]);
+    saveExerciseSetLogs([setLog]);
+    setHistoryLogs((prev) => [setLog, ...prev]);
+
+    setDoneMap((prev) => ({ ...prev, [key]: true }));
+    workoutAudio.setTick();
+
+    const nxt = getNextPointer(exIdx, setIdx);
+    if (!nxt) {
+      setRunning(false);
+      finishSession(key);
+      return;
+    }
+
+    const restDur = curEx.restSec > 0 ? curEx.restSec : 0;
+    if (restDur > 0) {
+      setPhase('rest');
+      setPhaseTotalSec(restDur);
+      setPhaseRemaining(restDur);
+      setRunning(autoAdvance);
+    } else {
+      const nextExObj = template.exercises[nxt.nextEx];
+      setExIdx(nxt.nextEx);
+      setSetIdx(nxt.nextSet);
+      setPhase('work');
+      setPhaseTotalSec(nextExObj.workSec);
+      setPhaseRemaining(nextExObj.workSec);
+      setRunning(autoAdvance);
     }
   };
+
+  const advanceToNextSet = () => {
+    const nxt = getNextPointer(exIdx, setIdx);
+    if (!nxt) {
+      setRunning(false);
+      finishSession();
+      return;
+    }
+    const nextExObj = template.exercises[nxt.nextEx];
+    workoutAudio.restDone();
+    setExIdx(nxt.nextEx);
+    setSetIdx(nxt.nextSet);
+    setPhase('work');
+    setPhaseTotalSec(nextExObj.workSec);
+    setPhaseRemaining(nextExObj.workSec);
+    setRunning(autoAdvance);
+  };
+
+  // Automatic second-by-second ticker driving WORK -> REST -> NEXT SET -> NEXT EXERCISE
+  useEffect(() => {
+    if (!running) return;
+    const id = window.setInterval(() => {
+      setElapsedSec((s) => s + 1);
+      setPhaseRemaining((rem) => {
+        if (rem <= 4 && rem > 1) workoutAudio.countdownTick();
+        if (rem <= 1) {
+          return 0;
+        }
+        return rem - 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [running]);
+
+  // Trigger clean state transition once countdown hits 0
+  useEffect(() => {
+    if (!running || phaseRemaining !== 0) return;
+    if (!autoAdvance) {
+      setRunning(false);
+      return;
+    }
+    if (phase === 'work') {
+      completeCurrentSet();
+    } else {
+      advanceToNextSet();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phaseRemaining, running, phase, autoAdvance]);
+
+  const jumpToExercise = (idx: number) => {
+    const safeIdx = Math.max(0, Math.min(template.exercises.length - 1, idx));
+    const target = template.exercises[safeIdx];
+    setExIdx(safeIdx);
+    setSetIdx(0);
+    setPhase('work');
+    setPhaseTotalSec(target.workSec);
+    setPhaseRemaining(target.workSec);
+    setRunning(true);
+  };
+
+  const nextPtr = getNextPointer(exIdx, setIdx);
+  const upNextLabel = nextPtr
+    ? `${template.exercises[nextPtr.nextEx].name} · Set ${nextPtr.nextSet + 1}`
+    : 'Finish Workout!';
+
+  const ringPct = phaseTotalSec > 0 ? Math.max(0, Math.min(100, Math.round((phaseRemaining / phaseTotalSec) * 100))) : 0;
+  const progressPct = totalSets > 0 ? Math.round((completedSets / totalSets) * 100) : 0;
+  const elapsedMin = Math.max(1, Math.round(elapsedSec / 60));
+  const liveCalories = estimateWorkoutCalories(template.type, Math.max(1, elapsedSec / 60), template.intensity, weightKg);
+
+  const fmt = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  const activeKey = `${exIdx}_${setIdx}`;
+  const curOverload = computeProgressiveOverload(curEx.name, historyLogs);
+  const curEffort: SetEffort = effortMap[activeKey] ?? 'good';
 
   return (
     <motion.section
       initial={{ opacity: 0, y: 12, scale: 0.98 }}
       animate={{ opacity: 1, y: 0, scale: 1 }}
       exit={{ opacity: 0, y: 8 }}
-      className="bg-[#0E2F26] text-white rounded-3xl p-4 space-y-3.5 border border-[#1E5647]"
+      className="bg-[#0E2F26] text-white rounded-3xl p-4 space-y-3 border border-[#1E5647]"
     >
-      {/* Top Bar */}
+      {/* Header */}
       <div className="flex items-center justify-between gap-2">
         <div className="min-w-0">
-          <p className="text-[10px] font-bold uppercase tracking-wider text-[#7CE0B9]">
-            Live Guided Session
-          </p>
+          <div className="flex items-center gap-2">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-[#7CE0B9]">
+              {phase === 'work' ? `Working · Set ${setIdx + 1}/${curEx.setCount}` : 'Resting · Auto-Next'}
+            </span>
+            <button
+              type="button"
+              onClick={() => setAutoAdvance((v) => !v)}
+              className={`px-2 py-0.5 rounded-full text-[9px] font-bold border ${
+                autoAdvance ? 'bg-[#1D7A5F] border-[#42B38F] text-white' : 'bg-white/10 border-white/20 text-[#CBECE0]'
+              }`}
+            >
+              Auto {autoAdvance ? 'ON' : 'OFF'}
+            </button>
+          </div>
           <h3 className="font-display font-bold text-lg truncate">{template.name}</h3>
         </div>
         <button
@@ -109,17 +260,17 @@ export function ActiveWorkoutDeck({
         </button>
       </div>
 
-      {/* Live Metrics Strip */}
+      {/* Live Metrics */}
       <div className="grid grid-cols-3 gap-2">
-        <div className="rounded-2xl bg-white/10 px-2.5 py-2 text-center">
-          <p className="text-[9px] uppercase font-bold text-[#9ED4C1]">Time</p>
-          <p className="font-display font-bold text-sm tabular-nums">{formatMMSS(elapsedSec)}</p>
+        <div className="rounded-2xl bg-white/10 px-2 py-1.5 text-center">
+          <p className="text-[9px] uppercase font-bold text-[#9ED4C1]">Elapsed</p>
+          <p className="font-display font-bold text-sm tabular-nums">{fmt(elapsedSec)}</p>
         </div>
-        <div className="rounded-2xl bg-white/10 px-2.5 py-2 text-center">
+        <div className="rounded-2xl bg-white/10 px-2 py-1.5 text-center">
           <p className="text-[9px] uppercase font-bold text-[#9ED4C1]">Sets</p>
           <p className="font-display font-bold text-sm tabular-nums">{completedSets}/{totalSets}</p>
         </div>
-        <div className="rounded-2xl bg-white/10 px-2.5 py-2 text-center">
+        <div className="rounded-2xl bg-white/10 px-2 py-1.5 text-center">
           <p className="text-[9px] uppercase font-bold text-[#9ED4C1]">Burn</p>
           <p className="font-display font-bold text-sm text-[#F5BE98] tabular-nums inline-flex items-center gap-0.5">
             <Flame className="w-3 h-3" /> {liveCalories}
@@ -127,8 +278,8 @@ export function ActiveWorkoutDeck({
         </div>
       </div>
 
-      {/* Progress Bar */}
-      <div className="h-2 rounded-full bg-white/15 overflow-hidden">
+      {/* Session Progress Bar */}
+      <div className="h-1.5 rounded-full bg-white/15 overflow-hidden">
         <motion.div
           animate={{ width: `${progressPct}%` }}
           transition={{ type: 'spring', stiffness: 300, damping: 30 }}
@@ -136,144 +287,233 @@ export function ActiveWorkoutDeck({
         />
       </div>
 
-      {/* Rest Countdown Banner */}
-      <AnimatePresence>
-        {restRemaining > 0 && (
-          <motion.div
-            initial={{ opacity: 0, height: 0 }}
-            animate={{ opacity: 1, height: 'auto' }}
-            exit={{ opacity: 0, height: 0 }}
-            className="overflow-hidden"
-          >
-            <div className="rounded-2xl bg-[#E27A46] px-3.5 py-2 flex items-center justify-between text-white">
-              <span className="text-xs font-bold flex items-center gap-1.5">
-                <Timer className="w-4 h-4" /> Rest: {formatMMSS(restRemaining)}
-              </span>
-              <button
-                type="button"
-                onClick={() => setRestRemaining(0)}
-                className="text-[10px] font-bold px-2 py-0.5 rounded-lg bg-white/20"
-              >
-                Skip
-              </button>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      {/* Live Auto-Flow Radial Timer */}
+      <div
+        className={`rounded-2xl p-3 flex items-center gap-3 border transition-colors ${
+          phase === 'rest'
+            ? 'bg-[#3F2316] border-[#E27A46]'
+            : 'bg-[#12382D] border-[#256653]'
+        }`}
+      >
+        <CircularProgress
+          value={ringPct}
+          size={78}
+          strokeWidth={7}
+          color={phase === 'rest' ? '#E27A46' : '#7CE0B9'}
+          trackColor="rgba(255,255,255,0.16)"
+        >
+          <span className="font-display font-bold text-lg text-white tabular-nums">
+            {fmt(phaseRemaining)}
+          </span>
+          <span className="text-[8px] font-bold uppercase text-[#CBECE0]">
+            {phase === 'rest' ? 'Rest' : 'Work'}
+          </span>
+        </CircularProgress>
 
-      {/* Exercise Card Carousel */}
+        <div className="flex-1 min-w-0 space-y-2">
+          <div>
+            <p className="text-[10px] font-bold uppercase text-[#9ED4C1] flex items-center gap-1">
+              <Timer className="w-3 h-3" /> {phase === 'rest' ? 'Up Next Automatically' : 'Active Exercise'}
+            </p>
+            <p className="text-xs font-bold text-white truncate">
+              {phase === 'rest' ? upNextLabel : `${curEx.name} · Set ${setIdx + 1}`}
+            </p>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setRunning((r) => !r)}
+              className="px-3 py-1.5 rounded-xl bg-white text-[#0E2F26] text-[11px] font-bold flex items-center gap-1 active:scale-95"
+            >
+              {running ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+              {running ? 'Pause' : 'Resume'}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setPhaseTotalSec((t) => Math.max(t, phaseRemaining + 15));
+                setPhaseRemaining((r) => r + 15);
+              }}
+              className="px-2 py-1.5 rounded-xl bg-white/15 text-white text-[11px] font-bold flex items-center"
+              aria-label="Add 15 seconds"
+            >
+              <Plus className="w-3 h-3" />15s
+            </button>
+            <button
+              type="button"
+              onClick={() => (phase === 'work' ? completeCurrentSet() : advanceToNextSet())}
+              className="flex-1 py-1.5 px-2 rounded-xl bg-[#7CE0B9] text-[#0E2F26] text-[11px] font-bold flex items-center justify-center gap-1 active:scale-95"
+            >
+              {phase === 'work' ? (
+                <>
+                  <Check className="w-3.5 h-3.5" /> Done
+                </>
+              ) : (
+                <>
+                  <SkipForward className="w-3.5 h-3.5" /> Next
+                </>
+              )}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Exercise Card with Live Form Animation & HD Video Button */}
       <AnimatePresence mode="wait">
         <motion.div
           key={curEx.name}
-          initial={{ opacity: 0, x: 18 }}
+          initial={{ opacity: 0, x: 16 }}
           animate={{ opacity: 1, x: 0 }}
-          exit={{ opacity: 0, x: -18 }}
+          exit={{ opacity: 0, x: -16 }}
           transition={{ duration: 0.18 }}
-          className="bg-white text-[#153B30] rounded-2xl p-4 space-y-3"
+          className="space-y-2.5"
         >
-          <div className="flex items-start justify-between gap-2">
-            <div>
-              <p className="text-[10px] font-bold uppercase text-[#568070]">
-                Exercise {stepIdx + 1} of {template.exercises.length}
-              </p>
-              <h4 className="font-display font-bold text-base leading-tight">{curEx.name}</h4>
-            </div>
-            <span className="px-2.5 py-1 rounded-full bg-[#EAF4F0] text-[#154C3D] text-[10px] font-bold shrink-0">
-              {curEx.sets}
-            </span>
-          </div>
+          <ExerciseFormPlayer
+            name={curEx.name}
+            demoKind={curEx.demoKind}
+            formCues={curEx.formCues}
+            videoQuery={curEx.videoQuery}
+            paused={!running || phase === 'rest'}
+          />
 
-          {/* Interactive Set Log Rows (Weight kg + Reps + Tap to Complete) */}
-          <div className="space-y-1.5">
-            {Array.from({ length: curEx.setCount }).map((_, sIdx) => {
-              const key = `${stepIdx}_${sIdx}`;
-              const checked = Boolean(doneMap[key]);
-              const wt = weightsMap[key] ?? 20;
-              const rp = repsMap[key] ?? 10;
-              return (
-                <div
-                  key={sIdx}
-                  className={`flex items-center gap-2 rounded-xl border px-2.5 py-2 transition-colors ${
-                    checked
-                      ? 'bg-[#E6F6EE] border-[#8AD6B5]'
-                      : 'bg-[#F4FAF7] border-[#D0E3DC]'
+          <div className="bg-white text-[#153B30] rounded-2xl p-3.5 space-y-2.5">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <p className="text-[10px] font-bold uppercase text-[#568070]">
+                  Exercise {exIdx + 1} of {template.exercises.length}
+                </p>
+                <h4 className="font-display font-bold text-base leading-tight">{curEx.name}</h4>
+              </div>
+              <span className="px-2.5 py-1 rounded-full bg-[#EAF4F0] text-[#154C3D] text-[10px] font-bold shrink-0">
+                {curEx.sets}
+              </span>
+            </div>
+
+            {/* Progressive Overload Adaptive Hint */}
+            <div className="flex items-center justify-between text-[10px] px-2.5 py-1.5 rounded-xl bg-[#E9F6F0] border border-[#C2E3D4] text-[#14553F] font-semibold">
+              <span>
+                {curOverload.lastWeightKg !== null
+                  ? `Last: ${curOverload.lastWeightKg}kg × ${curOverload.lastReps}`
+                  : 'Baseline set'}
+              </span>
+              <span className="font-bold text-[#0E2F26]">{curOverload.deltaLabel}</span>
+            </div>
+
+            {/* Active Set Weight (kg) & Reps Row */}
+            <div className="flex items-center gap-2 rounded-xl bg-[#F4FAF7] border border-[#C5DDD3] px-3 py-2">
+              <span className="text-[11px] font-bold text-[#154C3D] shrink-0">Set {setIdx + 1}</span>
+              <input
+                type="number"
+                min={0}
+                max={400}
+                step={0.5}
+                value={weightsMap[activeKey] ?? curOverload.nextWeightKg}
+                onChange={(e) => setWeightsMap((p) => ({ ...p, [activeKey]: Math.max(0, Number(e.target.value) || 0) }))}
+                className="w-14 rounded-lg bg-white border border-[#C5DDD3] px-1.5 py-1 text-xs font-bold text-center text-[#0E2F26] outline-none"
+                aria-label="Weight in kg"
+              />
+              <span className="text-[10px] font-semibold text-[#557B6D]">kg</span>
+              <input
+                type="number"
+                min={1}
+                max={100}
+                value={repsMap[activeKey] ?? curOverload.nextReps}
+                onChange={(e) => setRepsMap((p) => ({ ...p, [activeKey]: Math.max(1, Number(e.target.value) || 1) }))}
+                className="w-12 rounded-lg bg-white border border-[#C5DDD3] px-1.5 py-1 text-xs font-bold text-center text-[#0E2F26] outline-none"
+                aria-label="Reps"
+              />
+              <span className="text-[10px] font-semibold text-[#557B6D]">reps</span>
+              <button
+                type="button"
+                onClick={completeCurrentSet}
+                className="ml-auto px-2.5 py-1 rounded-lg bg-[#1D7A5F] text-white text-[10px] font-bold"
+              >
+                Log Set
+              </button>
+            </div>
+
+            {/* Minimal Effort Feedback for Adaptive Learning */}
+            <div className="flex items-center gap-1.5">
+              <span className="text-[10px] font-semibold text-[#557B6D] mr-1">Felt:</span>
+              {([
+                { id: 'easy', label: 'Easy (+kg)' },
+                { id: 'good', label: 'Good (+rep)' },
+                { id: 'hard', label: 'Hard (Hold)' },
+              ] as Array<{ id: SetEffort; label: string }>).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setEffortMap((p) => ({ ...p, [activeKey]: opt.id }))}
+                  className={`flex-1 py-1 rounded-lg text-[10px] font-bold border transition-colors ${
+                    curEffort === opt.id
+                      ? opt.id === 'hard'
+                        ? 'bg-[#E27A46] border-[#E27A46] text-white'
+                        : 'bg-[#0E2F26] border-[#0E2F26] text-[#7CE0B9]'
+                      : 'bg-[#F4FAF7] border-[#D4E6DF] text-[#497062]'
                   }`}
                 >
-                  <span className="text-[11px] font-bold text-[#154C3D] w-10 shrink-0">
-                    Set {sIdx + 1}
-                  </span>
-                  <div className="flex items-center gap-1 flex-1">
-                    <input
-                      type="number"
-                      min={0}
-                      max={400}
-                      value={wt}
-                      onChange={(e) => setWeightsMap((p) => ({ ...p, [key]: Math.max(0, Number(e.target.value) || 0) }))}
-                      className="w-14 rounded-lg bg-white border border-[#C5DDD3] px-2 py-1 text-xs font-bold text-center text-[#0E2F26] outline-none"
-                      aria-label={`Set ${sIdx + 1} weight kg`}
-                    />
-                    <span className="text-[10px] font-semibold text-[#557B6D]">kg</span>
-                  </div>
-                  <div className="flex items-center gap-1 flex-1">
-                    <input
-                      type="number"
-                      min={1}
-                      max={100}
-                      value={rp}
-                      onChange={(e) => setRepsMap((p) => ({ ...p, [key]: Math.max(1, Number(e.target.value) || 1) }))}
-                      className="w-12 rounded-lg bg-white border border-[#C5DDD3] px-2 py-1 text-xs font-bold text-center text-[#0E2F26] outline-none"
-                      aria-label={`Set ${sIdx + 1} reps`}
-                    />
-                    <span className="text-[10px] font-semibold text-[#557B6D]">reps</span>
-                  </div>
-                  <motion.button
-                    type="button"
-                    whileTap={{ scale: 0.85 }}
-                    onClick={() => toggleSet(stepIdx, sIdx, curEx.restSec)}
-                    className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 transition-colors ${
-                      checked
-                        ? 'bg-[#1D7A5F] text-white'
-                        : 'bg-white border border-[#BBD6CB] text-[#5C8274]'
-                    }`}
-                    aria-label={`Complete set ${sIdx + 1}`}
-                  >
-                    <Check className="w-4 h-4" />
-                  </motion.button>
-                </div>
-              );
-            })}
-          </div>
-
-          <div className="flex items-center justify-between pt-1">
-            <button
-              type="button"
-              disabled={stepIdx === 0}
-              onClick={() => setStepIdx((i) => Math.max(0, i - 1))}
-              className="px-3 py-1.5 rounded-xl bg-[#EAF4F0] text-[#154C3D] text-xs font-bold flex items-center gap-1 disabled:opacity-35"
-            >
-              <ChevronLeft className="w-3.5 h-3.5" /> Prev
-            </button>
-            <div className="flex gap-1.5">
-              {template.exercises.map((_, idx) => (
-                <button
-                  key={idx}
-                  type="button"
-                  onClick={() => setStepIdx(idx)}
-                  className={`h-1.5 rounded-full transition-all ${
-                    idx === stepIdx ? 'w-5 bg-[#1D7A5F]' : 'w-1.5 bg-[#C5DDD3]'
-                  }`}
-                  aria-label={`Exercise ${idx + 1}`}
-                />
+                  {opt.label}
+                </button>
               ))}
             </div>
-            <button
-              type="button"
-              disabled={stepIdx >= template.exercises.length - 1}
-              onClick={() => setStepIdx((i) => Math.min(template.exercises.length - 1, i + 1))}
-              className="px-3 py-1.5 rounded-xl bg-[#EAF4F0] text-[#154C3D] text-xs font-bold flex items-center gap-1 disabled:opacity-35"
-            >
-              Next <ChevronRight className="w-3.5 h-3.5" />
-            </button>
+
+            {/* Set Dots */}
+            <div className="flex gap-1.5">
+              {Array.from({ length: curEx.setCount }).map((_, i) => {
+                const done = Boolean(doneMap[`${exIdx}_${i}`]);
+                const cur = i === setIdx;
+                return (
+                  <button
+                    key={i}
+                    type="button"
+                    onClick={() => {
+                      setSetIdx(i);
+                      setPhase('work');
+                      setPhaseTotalSec(curEx.workSec);
+                      setPhaseRemaining(curEx.workSec);
+                      setRunning(true);
+                    }}
+                    className={`flex-1 h-2 rounded-full transition-colors ${
+                      done ? 'bg-[#1D7A5F]' : cur ? 'bg-[#E27A46]' : 'bg-[#DCEAE4]'
+                    }`}
+                    aria-label={`Jump to set ${i + 1}`}
+                  />
+                );
+              })}
+            </div>
+
+            {/* Prev / Exercise Dots / Next */}
+            <div className="flex items-center justify-between pt-0.5">
+              <button
+                type="button"
+                disabled={exIdx === 0}
+                onClick={() => jumpToExercise(exIdx - 1)}
+                className="px-2.5 py-1 rounded-xl bg-[#EAF4F0] text-[#154C3D] text-[11px] font-bold flex items-center gap-0.5 disabled:opacity-35"
+              >
+                <ChevronLeft className="w-3.5 h-3.5" /> Prev
+              </button>
+              <div className="flex gap-1.5">
+                {template.exercises.map((_, idx) => (
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={() => jumpToExercise(idx)}
+                    className={`h-1.5 rounded-full transition-all ${
+                      idx === exIdx ? 'w-5 bg-[#0E2F26]' : 'w-1.5 bg-[#C5DDD3]'
+                    }`}
+                    aria-label={`Exercise ${idx + 1}`}
+                  />
+                ))}
+              </div>
+              <button
+                type="button"
+                disabled={exIdx >= template.exercises.length - 1}
+                onClick={() => jumpToExercise(exIdx + 1)}
+                className="px-2.5 py-1 rounded-xl bg-[#EAF4F0] text-[#154C3D] text-[11px] font-bold flex items-center gap-0.5 disabled:opacity-35"
+              >
+                Next <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
           </div>
         </motion.div>
       </AnimatePresence>
@@ -281,17 +521,10 @@ export function ActiveWorkoutDeck({
       {/* Finish Button */}
       <button
         type="button"
-        onClick={() =>
-          onFinish({
-            durationMin: Math.max(elapsedMin, Math.round((completedSets / Math.max(1, totalSets)) * template.durationMin) || elapsedMin),
-            caloriesEst: Math.max(liveCalories, estimateWorkoutCalories(template.type, Math.max(elapsedMin, 10), template.intensity, weightKg)),
-            completedSets,
-            totalSets,
-          })
-        }
-        className="w-full py-3 rounded-2xl bg-[#7CE0B9] text-[#0E2F26] text-xs font-bold flex items-center justify-center gap-1.5 active:scale-[0.98] transition-transform"
+        onClick={() => finishSession()}
+        className="w-full py-2.5 rounded-2xl bg-white/10 border border-white/20 text-[#CBECE0] text-xs font-bold flex items-center justify-center gap-1.5 active:scale-[0.98]"
       >
-        <Flag className="w-4 h-4" /> Finish &amp; Save Session (+50 XP)
+        <Flag className="w-3.5 h-3.5" /> Finish Early &amp; Save (+50 XP)
       </button>
     </motion.section>
   );
