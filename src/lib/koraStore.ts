@@ -1071,8 +1071,26 @@ export interface MoneySnapshot {
   currency: string;
 }
 
+let _moneySnapCache: { data: MoneySnapshot; ts: number; day: string } | null = null;
+let _moneySnapListenersAttached = false;
+
+function ensureMoneyCacheInvalidator(): void {
+  if (_moneySnapListenersAttached || typeof window === 'undefined') return;
+  _moneySnapListenersAttached = true;
+  const clear = () => {
+    _moneySnapCache = null;
+  };
+  window.addEventListener('heypal:data-updated', clear);
+  window.addEventListener('lumina_refresh_data', clear);
+  window.addEventListener('kora_profile_updated', clear);
+}
+
 export async function getMoneySnapshot(): Promise<MoneySnapshot> {
+  ensureMoneyCacheInvalidator();
   const today = todayISO();
+  if (_moneySnapCache && _moneySnapCache.day === today && Date.now() - _moneySnapCache.ts < 1500) {
+    return _moneySnapCache.data;
+  }
   const monthPrefix = today.slice(0, 7);
   const [users, txs, goals, debts, subs, koraProf] = await Promise.all([
     db.users.toArray().catch(() => []),
@@ -1130,7 +1148,7 @@ export async function getMoneySnapshot(): Promise<MoneySnapshot> {
   }, 0);
   const upcomingBillsPaise = subs.reduce((s, b) => s + Math.round(Number(b.amount || 0) * 100), 0);
 
-  return {
+  const snap: MoneySnapshot = {
     todaySpent: Math.round(todaySpentPaise / 100),
     monthSpent: Math.round(monthSpentPaise / 100),
     monthlyBudget: Math.round(budgetPaise / 100),
@@ -1143,6 +1161,8 @@ export async function getMoneySnapshot(): Promise<MoneySnapshot> {
     upcomingBills: Math.round(upcomingBillsPaise / 100),
     currency,
   };
+  _moneySnapCache = { data: snap, ts: Date.now(), day: today };
+  return snap;
 }
 
 export async function exportKoraBackupJson(): Promise<string> {

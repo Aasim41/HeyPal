@@ -21,6 +21,7 @@ import {
 import { syncPhoneStepsToHealthLog } from '@/lib/nativeStepCounter';
 import { syncScreenTimeAndSleep } from '@/lib/nativeScreenTime';
 import { syncKoraWidgetSnapshot } from '@/lib/koraWidgetBridge';
+import { ensureDurableStorageAndPrune } from '@/lib/storageHealth';
 import { subscribeDataUpdated } from '@/lib/dataEvents';
 import { appNavigate, normalizeRoute } from '@/lib/utils';
 import toast from 'react-hot-toast';
@@ -127,10 +128,13 @@ export function KoraNotificationBootstrap() {
               }
             } catch {}
           }
-          await syncPhoneStepsToHealthLog({ requestIfNeeded: askSteps });
-          await syncScreenTimeAndSleep();
+          await Promise.all([
+            syncPhoneStepsToHealthLog({ requestIfNeeded: askSteps }),
+            syncScreenTimeAndSleep(),
+          ]);
         }
 
+        ensureDurableStorageAndPrune().catch(() => {});
         await syncKoraWidgetSnapshot();
       } catch (err) {
         console.warn('KoraNotificationBootstrap sync failed:', err);

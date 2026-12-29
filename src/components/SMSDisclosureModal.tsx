@@ -47,7 +47,7 @@ export function SMSDisclosureModal({ isOpen, onAccept, onEnableNotifications, on
         {/* Google Play Required Prominent Disclosure */}
         <div className="space-y-3 mb-5 bg-[#18181C] border border-white/[0.06] p-4 rounded-2xl text-xs text-slate-300 leading-relaxed">
           <p>
-            To log expenses automatically (including small UPI payments under ₹500), Lumina reads push notifications strictly from PhonePe, GPay, Paytm, and banking apps, with optional bank SMS fallback.
+            To log expenses automatically (including small UPI payments under ₹500), HeyPal reads push notifications strictly from PhonePe, GPay, Paytm, and banking apps, with optional bank SMS fallback.
           </p>
 
           <div className="space-y-2 pt-1">

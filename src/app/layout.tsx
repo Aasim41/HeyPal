@@ -7,6 +7,7 @@ import { KoraNotificationBootstrap } from "@/components/KoraNotificationBootstra
 import { HeyPalAutoExpenseSync } from "@/components/HeyPalAutoExpenseSync";
 import { KoraFocusProvider } from "@/components/KoraFocusProvider";
 import { BiometricLockGate } from "@/components/BiometricLockGate";
+import { ErrorBoundary } from "@/components/ErrorBoundary";
 
 export const metadata: Metadata = {
   title: "HeyPal — Daily Life Companion",
@@ -65,7 +66,7 @@ export default function RootLayout({
         <KoraFocusProvider>
           <BiometricLockGate>
             <main className="w-full max-w-md mx-auto min-h-screen relative bg-[#FAF6F1] overflow-x-hidden shadow-[0_0_60px_rgba(122,84,59,0.08)]">
-              {children}
+              <ErrorBoundary>{children}</ErrorBoundary>
             </main>
           </BiometricLockGate>
         </KoraFocusProvider>

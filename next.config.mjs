@@ -6,6 +6,8 @@ const nextConfig = {
   ...(pagesBasePath ? { basePath: pagesBasePath } : {}),
   trailingSlash: true,
   reactStrictMode: true,
+  poweredByHeader: false,
+  compress: true,
   images: {
     unoptimized: true
   },

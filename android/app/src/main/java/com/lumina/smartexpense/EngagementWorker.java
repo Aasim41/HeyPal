@@ -25,12 +25,12 @@ public class EngagementWorker extends Worker {
     private static final long MIN_INTERVAL_MS = TimeUnit.HOURS.toMillis(20); // At most once every 20 hours
     
     private final String[] MESSAGES = {
-        "Did you hit your budget goals today? Open Lumina to check! 📈",
-        "Keep your streak alive! Log your cash expenses now. 🔥",
-        "Your financial co-pilot is ready. Check your recent insights! 💡",
-        "Have you reviewed your upcoming subscriptions? Tap to view. 🔔",
-        "Review your recent transactions to keep your envelope budgets on target! 🎯",
-        "Track your financial health with monthly trends and smart category caps. 📊"
+        "Did you hit your budget goals today? Open HeyPal to check.",
+        "Keep your streak alive. Log your cash expenses now.",
+        "Your daily companion is ready. Check your recent insights.",
+        "Have you reviewed your upcoming bills? Tap to view.",
+        "Review your recent transactions to stay on your daily safe limit.",
+        "Track your spending and habits with monthly trends."
     };
 
     public EngagementWorker(
@@ -88,7 +88,7 @@ public class EngagementWorker extends Worker {
 
         NotificationCompat.Builder builder = new NotificationCompat.Builder(context, CHANNEL_ID)
                 .setSmallIcon(android.R.drawable.ic_dialog_info) 
-                .setContentTitle("Lumina Finance")
+                .setContentTitle("HeyPal")
                 .setContentText(MESSAGES[messageIndex])
                 .setPriority(NotificationCompat.PRIORITY_DEFAULT)
                 .setContentIntent(pendingIntent)

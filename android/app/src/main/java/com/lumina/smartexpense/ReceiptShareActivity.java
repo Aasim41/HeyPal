@@ -40,6 +40,7 @@ public class ReceiptShareActivity extends Activity {
                 }
 
                 long now = System.currentTimeMillis();
+                pruneStaleShareCache(now);
                 File cachedFile = (streamUri != null) ? copyUriToCache(streamUri, now) : null;
                 HeyPalReceiptProcessor.processAsync(getApplicationContext(), cachedFile, combinedText, now);
             }
@@ -48,6 +49,19 @@ public class ReceiptShareActivity extends Activity {
             finish();
             overridePendingTransition(0, 0);
         }
+    }
+
+    private void pruneStaleShareCache(long nowMs) {
+        try {
+            File[] files = getCacheDir().listFiles();
+            if (files == null) return;
+            long cutoff = nowMs - (60L * 60L * 1000L);
+            for (File f : files) {
+                if (f.getName().startsWith("heypal_share_") && f.lastModified() < cutoff) {
+                    f.delete();
+                }
+            }
+        } catch (Exception ignored) {}
     }
 
     private File copyUriToCache(Uri uri, long ts) {

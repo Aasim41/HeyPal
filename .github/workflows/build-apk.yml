@@ -39,6 +39,9 @@ jobs:
       - name: Run unit tests
         run: npm run test:unit
 
+      - name: Type-check TypeScript
+        run: npx tsc --noEmit
+
       - name: Build Next.js static export
         run: npm run build
 
@@ -77,6 +80,8 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew assembleRelease --no-daemon \
+            -PVERSION_CODE="${{ github.run_number }}" \
+            -PVERSION_NAME="1.0.0" \
             -PRELEASE_STORE_FILE=heypal-release.jks \
             -PRELEASE_STORE_PASSWORD="${{ steps.keystore.outputs.store_pass }}" \
             -PRELEASE_KEY_ALIAS="${{ steps.keystore.outputs.key_alias }}" \
@@ -109,13 +114,12 @@ jobs:
             Signed Release APK for **HeyPal** (`com.heypal.app`).
 
             ### Highlights
-            - Live moving Sun & Moon sky arc synced to real clock time
-            - Mindful Buddy Daily Care Trio (3 pats / 2h cooldown, rotating daily treat, share a small win, +40 XP bonus)
-            - Mood-adaptive Home, companion tone, and suggestions (Momentum, Good Flow, Light Pace, Gentle Mode)
-            - Day Planner events & inline Add Event replacing the Home tasks card
-            - Reboot-safe alarms (`HeyPalBootReceiver`), encrypted `.heypal` local backup/restore, battery-optimization helper
-            - Close the Day card, Buddy Fix Card, Memory -> Planner/Focus/Notifications, Cross-Pillar Insights, Weekly Comparison Charts
-            - 4 Concept 3 Home Screen widgets with silent action buttons, Fingerprint/PIN app lock
+            - Production hardening for 1,000+ users: global ErrorBoundary + Next error recovery pages, durable storage protection, cache pruning, snapshot caching, and auto-incrementing Android `versionCode`
+            - Silent background UPI receipt share (`ReceiptShareActivity`) that never opens HeyPal
+            - Improved ML Kit OCR with spatial top-to-bottom sorting, hero font-size amount detection, and real merchant/banking name extraction (no raw UPI IDs)
+            - Cross-source deduplication across SMS, UPI push notifications, shared receipts, and manual entries
+            - Live daily budget breakdown (Per Day, Spent Today, Left Today) recalculated after every transaction across Money, Home, Notifications, and Widgets
+            - Fixed all 4 Concept 3 Home Screen widgets (`RemoteViews`-safe layouts) and notification-open navigation freeze
           files: HeyPal-v1.0.0.apk
           draft: false
           prerelease: false

@@ -141,7 +141,7 @@ export function SettingsModal({ isOpen, onClose }: { isOpen: boolean; onClose: (
 
   const handleDeleteAccount = async () => {
     soundFX.playSoftThud();
-    if (!window.confirm('Are you sure you want to delete your Lumina account and wipe all local transaction data? This cannot be undone.')) {
+    if (!window.confirm('Are you sure you want to delete your HeyPal account and wipe all local transaction data? This cannot be undone.')) {
       return;
     }
     try {

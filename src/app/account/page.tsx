@@ -63,6 +63,7 @@ import {
   type ProactiveFrequency,
 } from '@/lib/koraCompanionEngine';
 import { isMinorUser } from '@/lib/koraSafety';
+import { getStorageHealthReport, type StorageHealthReport } from '@/lib/storageHealth';
 import { appNavigate } from '@/lib/utils';
 import toast from 'react-hot-toast';
 
@@ -95,6 +96,7 @@ export default function AccountPage() {
   const [backupPass, setBackupPass] = useState('');
   const [backupBusy, setBackupBusy] = useState(false);
   const [faqOpen, setFaqOpen] = useState(false);
+  const [storageHealth, setStorageHealth] = useState<StorageHealthReport | null>(null);
 
   const scopeRef = useKoraGsapEntrance([Boolean(form)]);
 
@@ -631,13 +633,39 @@ export default function AccountPage() {
                 <button type="button" onClick={() => appNavigate('/onboarding/')} className="w-full py-2.5 rounded-xl coffee-soft text-xs font-bold text-[#7A543B] flex items-center justify-center gap-1.5">
                   <RefreshCw className="w-3.5 h-3.5" /> Re-run Setup
                 </button>
-                <button type="button" onClick={() => setFaqOpen((v) => !v)} className="w-full py-2 text-xs font-semibold text-[#7A6150] flex items-center justify-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !faqOpen;
+                    setFaqOpen(next);
+                    if (next && !storageHealth) {
+                      getStorageHealthReport().then(setStorageHealth).catch(() => {});
+                    }
+                  }}
+                  className="w-full py-2 text-xs font-semibold text-[#7A6150] flex items-center justify-center gap-1"
+                >
                   <HelpCircle className="w-3.5 h-3.5" /> {faqOpen ? 'Hide info' : 'About HeyPal'}
                 </button>
                 {faqOpen && (
                   <div className="p-3 rounded-xl bg-[#FAF6F1] text-[11px] text-[#6E5340] space-y-1.5">
                     <p>HeyPal v1.0.0 — all your data stays privately on this device.</p>
-                    <button type="button" onClick={() => { navigator.clipboard?.writeText(`HeyPal v1.0.0 | Alerts: ${permState}`).catch(() => {}); toast.success('Copied'); }} className="inline-flex items-center gap-1 font-bold text-[#7A543B] underline">
+                    {storageHealth && (
+                      <p className="text-[10px] text-[#8B715F]">
+                        Storage: {storageHealth.usageMb} MB used
+                        {storageHealth.persisted ? ' · Protected' : ''} · {storageHealth.txCount} txns, {storageHealth.habitCount} habits, {storageHealth.reminderCount} alarms, {storageHealth.journalCount} notes
+                      </p>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const diag = storageHealth
+                          ? `HeyPal v1.0.0 | Alerts: ${permState} | BatteryOK: ${batteryOk} | Storage: ${storageHealth.usageMb}MB (persisted=${storageHealth.persisted}) | Counts: tx=${storageHealth.txCount},h=${storageHealth.habitCount},r=${storageHealth.reminderCount},j=${storageHealth.journalCount}`
+                          : `HeyPal v1.0.0 | Alerts: ${permState} | BatteryOK: ${batteryOk}`;
+                        navigator.clipboard?.writeText(diag).catch(() => {});
+                        toast.success('Diagnostics copied');
+                      }}
+                      className="inline-flex items-center gap-1 font-bold text-[#7A543B] underline"
+                    >
                       <Copy className="w-3 h-3" /> Copy diagnostics
                     </button>
                   </div>
