@@ -28,7 +28,7 @@
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="com.heypal.app" android:host="login-callback" />
+                <data android:scheme="com.vektorlabs.heypal" android:host="login-callback" />
             </intent-filter>
 
             <!-- Android App Shortcuts (Long-press home screen launcher icon) -->

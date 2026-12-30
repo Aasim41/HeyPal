@@ -7,7 +7,7 @@
         android:shortcutShortLabel="@string/shortcut_focus">
         <intent
             android:action="android.intent.action.VIEW"
-            android:targetPackage="com.heypal.app"
+            android:targetPackage="com.vektorlabs.heypal"
             android:targetClass="com.lumina.smartexpense.MainActivity"
             android:data="https://localhost/life/focus/" />
     </shortcut>
@@ -18,7 +18,7 @@
         android:shortcutShortLabel="@string/shortcut_chat">
         <intent
             android:action="android.intent.action.VIEW"
-            android:targetPackage="com.heypal.app"
+            android:targetPackage="com.vektorlabs.heypal"
             android:targetClass="com.lumina.smartexpense.MainActivity"
             android:data="https://localhost/chat/" />
     </shortcut>
@@ -29,7 +29,7 @@
         android:shortcutShortLabel="@string/shortcut_water">
         <intent
             android:action="android.intent.action.VIEW"
-            android:targetPackage="com.heypal.app"
+            android:targetPackage="com.vektorlabs.heypal"
             android:targetClass="com.lumina.smartexpense.MainActivity"
             android:data="https://localhost/life/health/" />
     </shortcut>
@@ -40,7 +40,7 @@
         android:shortcutShortLabel="@string/shortcut_alarm">
         <intent
             android:action="android.intent.action.VIEW"
-            android:targetPackage="com.heypal.app"
+            android:targetPackage="com.vektorlabs.heypal"
             android:targetClass="com.lumina.smartexpense.MainActivity"
             android:data="https://localhost/life/reminders/" />
     </shortcut>

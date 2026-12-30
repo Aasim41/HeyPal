@@ -1,4 +1,4 @@
-name: Build HeyPal Android APK
+name: Build HeyPal Android APK & AAB
 
 on:
   push:
@@ -79,7 +79,7 @@ jobs:
         working-directory: android
         run: |
           chmod +x gradlew
-          ./gradlew assembleRelease --no-daemon \
+          ./gradlew assembleRelease bundleRelease --no-daemon \
             -PVERSION_CODE="${{ github.run_number }}" \
             -PVERSION_NAME="1.0.0" \
             -PRELEASE_STORE_FILE=heypal-release.jks \
@@ -87,16 +87,18 @@ jobs:
             -PRELEASE_KEY_ALIAS="${{ steps.keystore.outputs.key_alias }}" \
             -PRELEASE_KEY_PASSWORD="${{ steps.keystore.outputs.key_pass }}"
 
-      - name: Verify APK signature & package
+      - name: Verify APK & AAB artifacts
         run: |
           SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
           APKSIGNER=$(ls -d "$SDK_ROOT"/build-tools/*/apksigner | sort -V | tail -n 1)
           AAPT=$(ls -d "$SDK_ROOT"/build-tools/*/aapt2 | sort -V | tail -n 1)
           APK="android/app/build/outputs/apk/release/app-release.apk"
+          AAB="android/app/build/outputs/bundle/release/app-release.aab"
           "$APKSIGNER" verify --verbose "$APK"
           "$AAPT" dump badging "$APK" | head -n 5
           cp "$APK" HeyPal-v1.0.0.apk
-          ls -lh HeyPal-v1.0.0.apk
+          cp "$AAB" HeyPal-v1.0.0.aab
+          ls -lh HeyPal-v1.0.0.apk HeyPal-v1.0.0.aab
 
       - name: Upload HeyPal Release APK artifact
         uses: actions/upload-artifact@v4
@@ -105,22 +107,32 @@ jobs:
           path: HeyPal-v1.0.0.apk
           retention-days: 30
 
+      - name: Upload HeyPal Play Store AAB artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: HeyPal-Release-AAB
+          path: HeyPal-v1.0.0.aab
+          retention-days: 30
+
       - name: Publish Release in GitHub Releases tab
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v1.0.0
           name: HeyPal v1.0.0
           body: |
-            Signed Release APK for **HeyPal** (`com.heypal.app`).
+            Signed Release APK & Play Store AAB for **HeyPal** (`com.vektorlabs.heypal`).
 
             ### Highlights
+            - Play Store package ID updated to `com.vektorlabs.heypal` with signed `.aab` bundle output
             - Production hardening for 1,000+ users: global ErrorBoundary + Next error recovery pages, durable storage protection, cache pruning, snapshot caching, and auto-incrementing Android `versionCode`
             - Silent background UPI receipt share (`ReceiptShareActivity`) that never opens HeyPal
             - Improved ML Kit OCR with spatial top-to-bottom sorting, hero font-size amount detection, and real merchant/banking name extraction (no raw UPI IDs)
             - Cross-source deduplication across SMS, UPI push notifications, shared receipts, and manual entries
             - Live daily budget breakdown (Per Day, Spent Today, Left Today) recalculated after every transaction across Money, Home, Notifications, and Widgets
-            - Fixed all 4 Concept 3 Home Screen widgets (`RemoteViews`-safe layouts) and notification-open navigation freeze
-          files: HeyPal-v1.0.0.apk
+            - Calm workout studio with Plan Preview, pre-start & post-set pauses, and mid-session exercise builder
+          files: |
+            HeyPal-v1.0.0.apk
+            HeyPal-v1.0.0.aab
           draft: false
           prerelease: false
           make_latest: true

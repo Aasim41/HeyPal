@@ -43,7 +43,7 @@ public final class HeyPalWidgetRefresh {
         int requestCode
     ) {
         Intent intent = new Intent(context, NotificationSilentActionReceiver.class);
-        intent.setAction("com.heypal.app.WIDGET_ACTION_" + actionId + "_" + requestCode);
+        intent.setAction("com.vektorlabs.heypal.WIDGET_ACTION_" + actionId + "_" + requestCode);
         intent.putExtra(NotificationSilentActionReceiver.EXTRA_NOTIF_ID, -1);
         intent.putExtra(NotificationSilentActionReceiver.EXTRA_ACTION_ID, actionId);
         intent.putExtra(NotificationSilentActionReceiver.EXTRA_PAYLOAD, payloadJson != null ? payloadJson : "{}");
