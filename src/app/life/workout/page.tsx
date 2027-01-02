@@ -11,6 +11,8 @@ import {
   Zap,
   Play,
   Plus,
+  Pencil,
+  RotateCcw,
   Trash2,
   Trophy,
   ChevronRight,
@@ -44,17 +46,25 @@ import {
   type HeatmapCell,
   type MuscleGroupId,
   type WorkoutTemplate,
+  type WorkoutTemplateExercise,
 } from '@/lib/workoutStats';
 import {
+  applyPlanOverrides,
   computeBest1RmByExercise,
+  estimateExercisesDurationMin,
   inferDemoKindFromMuscle,
   loadCustomExercises,
   loadExerciseHistory,
+  loadPlanOverrides,
+  parseSetReps,
   pickAdaptiveSuggestion,
+  resetPlanOverride,
   saveCustomExercises,
+  setPlanExercises,
   toTemplateExercise,
   type CustomExerciseItem,
   type ExerciseSetLog,
+  type PlanOverridesMap,
 } from '@/lib/workoutAdaptive';
 import toast from 'react-hot-toast';
 
@@ -82,8 +92,22 @@ export default function WorkoutPage() {
   const [activeDeck, setActiveDeck] = useState<WorkoutTemplate | null>(null);
   const [selectedCell, setSelectedCell] = useState<HeatmapCell | null>(null);
   const [customExercises, setCustomExercises] = useState<CustomExerciseItem[]>([]);
+  const [planOverrides, setPlanOverrides] = useState<PlanOverridesMap>({});
   const [exerciseLogs, setExerciseLogs] = useState<ExerciseSetLog[]>([]);
   const [showAddCustom, setShowAddCustom] = useState(false);
+  const [editingPreviewIdx, setEditingPreviewIdx] = useState<number | null>(null);
+  const [peName, setPeName] = useState('');
+  const [peSets, setPeSets] = useState(3);
+  const [peReps, setPeReps] = useState(10);
+  const [peWorkSec, setPeWorkSec] = useState(55);
+  const [peRestSec, setPeRestSec] = useState(60);
+  const [showPreviewAdd, setShowPreviewAdd] = useState(false);
+  const [paName, setPaName] = useState('');
+  const [paMuscle, setPaMuscle] = useState<MuscleGroupId>('chest');
+  const [paSets, setPaSets] = useState(3);
+  const [paReps, setPaReps] = useState(10);
+  const [paWorkSec, setPaWorkSec] = useState(55);
+  const [paRestSec, setPaRestSec] = useState(60);
   const [cxName, setCxName] = useState('');
   const [cxMuscle, setCxMuscle] = useState<MuscleGroupId>('chest');
   const [cxSets, setCxSets] = useState(3);
@@ -110,6 +134,7 @@ export default function WorkoutPage() {
       setProfile(p);
       setWorkouts(list);
       setCustomExercises(loadCustomExercises());
+      setPlanOverrides(loadPlanOverrides());
       setExerciseLogs(loadExerciseHistory());
     } finally {
       setLoading(false);
@@ -135,6 +160,11 @@ export default function WorkoutPage() {
   const heatmap = useMemo(() => buildWorkoutHeatmap(workouts, 70, today), [workouts, today]);
   const adaptivePick = useMemo(() => pickAdaptiveSuggestion(recovery), [recovery]);
   const best1Rms = useMemo(() => computeBest1RmByExercise(exerciseLogs), [exerciseLogs]);
+
+  const effectiveTemplates = useMemo(
+    () => WORKOUT_TEMPLATES.map((t) => applyPlanOverrides(t, planOverrides)),
+    [planOverrides]
+  );
 
   const estCalories = useMemo(
     () => estimateWorkoutCalories(type, durationMin, intensity, profile?.weightGoalKg || 68),
@@ -251,11 +281,141 @@ export default function WorkoutPage() {
 
   const openPlanPreview = (tpl: WorkoutTemplate, label?: string) => {
     setActiveDeck(null);
+    setEditingPreviewIdx(null);
+    setShowPreviewAdd(false);
+    setPaMuscle(tpl.muscles[0] || 'chest');
     setPreviewPlan(tpl);
     if (typeof window !== 'undefined') {
       window.setTimeout(() => window.scrollTo({ top: 140, behavior: 'smooth' }), 60);
     }
     if (label) toast.success(`Review ${tpl.name} for ${label}`);
+  };
+
+  const persistPlanList = (planId: string, exercises: WorkoutTemplateExercise[]) => {
+    if (planId.startsWith('custom_')) return;
+    const nextOverrides = setPlanExercises(planId, exercises);
+    setPlanOverrides(nextOverrides);
+  };
+
+  const handleOpenPreviewEdit = (idx: number, ex: WorkoutTemplateExercise) => {
+    if (editingPreviewIdx === idx) {
+      setEditingPreviewIdx(null);
+      return;
+    }
+    setEditingPreviewIdx(idx);
+    setPeName(ex.name);
+    setPeSets(ex.setCount);
+    setPeReps(parseSetReps(ex.sets, 10));
+    setPeWorkSec(ex.workSec);
+    setPeRestSec(ex.restSec);
+  };
+
+  const handleSavePreviewEdit = () => {
+    if (!previewPlan || editingPreviewIdx === null) return;
+    const trimmed = peName.trim();
+    if (!trimmed) {
+      toast.error('Exercise name cannot be empty');
+      return;
+    }
+    const oldEx = previewPlan.exercises[editingPreviewIdx];
+    const safeSets = Math.max(1, Math.min(8, Math.round(peSets || 3)));
+    const safeReps = Math.max(1, Math.min(100, Math.round(peReps || 10)));
+    const safeWork = Math.max(15, Math.min(180, Math.round(peWorkSec || 55)));
+    const safeRest = Math.max(0, Math.min(240, Math.round(peRestSec || 60)));
+    const isTimed = /s$/i.test(oldEx.sets.trim());
+    const updatedEx: WorkoutTemplateExercise = {
+      ...oldEx,
+      name: trimmed,
+      setCount: safeSets,
+      sets: isTimed ? `${safeSets} × ${safeReps}s` : `${safeSets} × ${safeReps}`,
+      workSec: safeWork,
+      restSec: safeRest,
+    };
+    const nextList = previewPlan.exercises.map((ex, i) => (i === editingPreviewIdx ? updatedEx : ex));
+    persistPlanList(previewPlan.id, nextList);
+    setPreviewPlan({
+      ...previewPlan,
+      exercises: nextList,
+      durationMin: estimateExercisesDurationMin(nextList, previewPlan.durationMin),
+    });
+    setEditingPreviewIdx(null);
+    toast.success(`Updated ${trimmed}`);
+  };
+
+  const handleDeletePreviewExercise = (idx: number) => {
+    if (!previewPlan) return;
+    if (previewPlan.exercises.length <= 1) {
+      toast.error('Keep at least 1 exercise in a session');
+      return;
+    }
+    const removed = previewPlan.exercises[idx]?.name || 'Exercise';
+    const nextList = previewPlan.exercises.filter((_, i) => i !== idx);
+    persistPlanList(previewPlan.id, nextList);
+    setPreviewPlan({
+      ...previewPlan,
+      exercises: nextList,
+      durationMin: estimateExercisesDurationMin(nextList, previewPlan.durationMin),
+    });
+    if (editingPreviewIdx === idx) setEditingPreviewIdx(null);
+    toast.success(`Removed ${removed}`);
+  };
+
+  const handleAddPreviewExercise = () => {
+    if (!previewPlan) return;
+    const trimmed = paName.trim();
+    if (!trimmed) {
+      toast.error('Enter an exercise name');
+      return;
+    }
+    const item: CustomExerciseItem = {
+      id: generateId(),
+      name: trimmed,
+      muscle: paMuscle,
+      setCount: Math.max(1, Math.min(8, Math.round(paSets || 3))),
+      targetReps: Math.max(1, Math.min(50, Math.round(paReps || 10))),
+      workSec: Math.max(15, Math.min(180, Math.round(paWorkSec || 55))),
+      restSec: Math.max(0, Math.min(240, Math.round(paRestSec || 60))),
+      demoKind: inferDemoKindFromMuscle(trimmed, paMuscle),
+      createdAt: nowISO(),
+    };
+    const nextList = [...previewPlan.exercises, toTemplateExercise(item)];
+    persistPlanList(previewPlan.id, nextList);
+    setPreviewPlan({
+      ...previewPlan,
+      exercises: nextList,
+      durationMin: estimateExercisesDurationMin(nextList, previewPlan.durationMin),
+    });
+    const exists = customExercises.some((x) => x.name.trim().toLowerCase() === trimmed.toLowerCase());
+    if (!exists) {
+      const nextCustom = [item, ...customExercises];
+      setCustomExercises(nextCustom);
+      saveCustomExercises(nextCustom);
+    }
+    setPaName('');
+    setShowPreviewAdd(false);
+    toast.success(`Added ${item.name} to ${previewPlan.name}`);
+  };
+
+  const handleQuickAddCustomToPreview = (item: CustomExerciseItem) => {
+    if (!previewPlan) return;
+    const nextList = [...previewPlan.exercises, toTemplateExercise(item)];
+    persistPlanList(previewPlan.id, nextList);
+    setPreviewPlan({
+      ...previewPlan,
+      exercises: nextList,
+      durationMin: estimateExercisesDurationMin(nextList, previewPlan.durationMin),
+    });
+    toast.success(`Added ${item.name} to ${previewPlan.name}`);
+  };
+
+  const handleResetPreviewPlan = () => {
+    if (!previewPlan) return;
+    const original = WORKOUT_TEMPLATES.find((t) => t.id === previewPlan.id);
+    if (!original) return;
+    setPlanOverrides(resetPlanOverride(previewPlan.id));
+    setEditingPreviewIdx(null);
+    setPreviewPlan(original);
+    toast.success(`${original.name} reset to default`);
   };
 
   const handleStartCustomExercise = (item: CustomExerciseItem) => {
@@ -292,7 +452,7 @@ export default function WorkoutPage() {
   };
 
   const startTemplateById = (templateId: string, label?: string) => {
-    const tpl = WORKOUT_TEMPLATES.find((t) => t.id === templateId) || WORKOUT_TEMPLATES[0];
+    const tpl = effectiveTemplates.find((t) => t.id === templateId) || effectiveTemplates[0];
     openPlanPreview(tpl, label);
   };
 
@@ -456,13 +616,25 @@ export default function WorkoutPage() {
                     {estimateWorkoutCalories(previewPlan.type, previewPlan.durationMin, previewPlan.intensity, profile.weightGoalKg || 68)} kcal
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setPreviewPlan(null)}
-                  className="px-2.5 py-1 rounded-xl bg-[#EAF4F0] text-[#154C3D] text-[11px] font-bold shrink-0"
-                >
-                  Back
-                </button>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {Boolean(planOverrides[previewPlan.id]) && (
+                    <button
+                      type="button"
+                      onClick={handleResetPreviewPlan}
+                      className="px-2 py-1 rounded-xl bg-[#FDF3EE] border border-[#F0D6C9] text-[#A24B24] text-[10px] font-bold flex items-center gap-1"
+                      title="Restore default exercises"
+                    >
+                      <RotateCcw className="w-3 h-3" /> Reset
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setPreviewPlan(null)}
+                    className="px-2.5 py-1 rounded-xl bg-[#EAF4F0] text-[#154C3D] text-[11px] font-bold"
+                  >
+                    Back
+                  </button>
+                </div>
               </div>
 
               <div className="flex flex-wrap gap-1">
@@ -477,24 +649,172 @@ export default function WorkoutPage() {
               </div>
 
               <div className="divide-y divide-[#E4EFEA] rounded-2xl bg-[#F4FAF7] border border-[#D4E6DF] px-3">
-                {previewPlan.exercises.map((ex, idx) => (
-                  <div key={`${ex.name}-${idx}`} className="py-2.5 flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <span className="w-6 h-6 rounded-full bg-[#0E2F26] text-[#7CE0B9] text-[10px] font-bold flex items-center justify-center shrink-0">
-                        {idx + 1}
-                      </span>
-                      <div className="min-w-0">
-                        <p className="text-xs font-bold text-[#0E2F26] truncate">{ex.name}</p>
-                        <p className="text-[10px] text-[#557B6D]">
-                          {ex.workSec}s work · {ex.restSec}s rest
-                        </p>
+                {previewPlan.exercises.map((ex, idx) => {
+                  const isEditing = editingPreviewIdx === idx;
+                  return (
+                    <div key={`${ex.name}-${idx}`} className="py-2.5 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <span className="w-6 h-6 rounded-full bg-[#0E2F26] text-[#7CE0B9] text-[10px] font-bold flex items-center justify-center shrink-0">
+                            {idx + 1}
+                          </span>
+                          <div className="min-w-0">
+                            <p className="text-xs font-bold text-[#0E2F26] truncate">{ex.name}</p>
+                            <p className="text-[10px] text-[#557B6D]">
+                              {ex.sets} · {ex.workSec}s work · {ex.restSec}s rest
+                            </p>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => handleOpenPreviewEdit(idx, ex)}
+                            className={`p-1.5 rounded-lg border ${isEditing ? 'bg-[#0E2F26] border-[#0E2F26] text-[#7CE0B9]' : 'bg-white border-[#C5DDD3] text-[#154C3D]'}`}
+                            aria-label={`Edit ${ex.name}`}
+                          >
+                            <Pencil className="w-3 h-3" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeletePreviewExercise(idx)}
+                            className="p-1.5 rounded-lg bg-[#FDF3EE] border border-[#F0D6C9] text-[#A24B24]"
+                            aria-label={`Delete ${ex.name}`}
+                          >
+                            <Trash2 className="w-3 h-3" />
+                          </button>
+                        </div>
                       </div>
+
+                      {isEditing && (
+                        <div className="rounded-xl bg-white border border-[#BBD6CA] p-2.5 space-y-2">
+                          <input
+                            type="text"
+                            value={peName}
+                            onChange={(e) => setPeName(e.target.value)}
+                            placeholder="Exercise name"
+                            className="w-full rounded-lg bg-[#F4FAF7] border border-[#C5DDD3] px-2.5 py-1.5 text-xs font-medium text-[#0E2F26] outline-none"
+                          />
+                          <div className="grid grid-cols-4 gap-1.5 text-[10px] font-bold text-[#3C6658]">
+                            <label className="space-y-0.5">
+                              <span>Sets</span>
+                              <input type="number" min={1} max={8} value={peSets} onChange={(e) => setPeSets(Number(e.target.value) || 3)} className="w-full rounded-lg bg-[#F4FAF7] border border-[#C5DDD3] px-1.5 py-1 text-xs text-[#0E2F26] outline-none" />
+                            </label>
+                            <label className="space-y-0.5">
+                              <span>Reps</span>
+                              <input type="number" min={1} max={100} value={peReps} onChange={(e) => setPeReps(Number(e.target.value) || 10)} className="w-full rounded-lg bg-[#F4FAF7] border border-[#C5DDD3] px-1.5 py-1 text-xs text-[#0E2F26] outline-none" />
+                            </label>
+                            <label className="space-y-0.5">
+                              <span>Work(s)</span>
+                              <input type="number" min={15} max={180} value={peWorkSec} onChange={(e) => setPeWorkSec(Number(e.target.value) || 55)} className="w-full rounded-lg bg-[#F4FAF7] border border-[#C5DDD3] px-1.5 py-1 text-xs text-[#0E2F26] outline-none" />
+                            </label>
+                            <label className="space-y-0.5">
+                              <span>Rest(s)</span>
+                              <input type="number" min={0} max={240} value={peRestSec} onChange={(e) => setPeRestSec(Number(e.target.value) || 60)} className="w-full rounded-lg bg-[#F4FAF7] border border-[#C5DDD3] px-1.5 py-1 text-xs text-[#0E2F26] outline-none" />
+                            </label>
+                          </div>
+                          <div className="flex gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setEditingPreviewIdx(null)}
+                              className="px-3 py-1.5 rounded-lg bg-[#EAF4F0] text-[10px] font-bold text-[#154C3D]"
+                            >
+                              Cancel
+                            </button>
+                            <button
+                              type="button"
+                              onClick={handleSavePreviewEdit}
+                              className="flex-1 py-1.5 rounded-lg bg-[#0E2F26] text-[#7CE0B9] text-[10px] font-bold"
+                            >
+                              Save Changes
+                            </button>
+                          </div>
+                        </div>
+                      )}
                     </div>
-                    <span className="px-2 py-0.5 rounded-full bg-white border border-[#C5DDD3] text-[10px] font-bold text-[#154C3D] shrink-0">
-                      {ex.sets}
-                    </span>
+                  );
+                })}
+              </div>
+
+              {/* Add Exercise to this Session */}
+              <div className="space-y-2">
+                <button
+                  type="button"
+                  onClick={() => setShowPreviewAdd((v) => !v)}
+                  className="w-full py-2 rounded-2xl bg-[#EAF4F0] border border-[#C5DDD3] text-[#154C3D] text-xs font-bold flex items-center justify-center gap-1.5"
+                >
+                  <Plus className="w-3.5 h-3.5" /> {showPreviewAdd ? 'Close Add Exercise' : `Add Exercise to ${previewPlan.name}`}
+                </button>
+
+                {showPreviewAdd && (
+                  <div className="rounded-2xl bg-[#F4FAF7] border border-[#C5DDD3] p-3 space-y-2">
+                    {customExercises.filter((s) => !previewPlan.exercises.some((e) => e.name.trim().toLowerCase() === s.name.trim().toLowerCase())).length > 0 && (
+                      <div className="space-y-1">
+                        <p className="text-[10px] font-bold uppercase text-[#557B6D]">From My Exercises</p>
+                        <div className="flex flex-wrap gap-1">
+                          {customExercises
+                            .filter((s) => !previewPlan.exercises.some((e) => e.name.trim().toLowerCase() === s.name.trim().toLowerCase()))
+                            .slice(0, 6)
+                            .map((s) => (
+                              <button
+                                key={s.id}
+                                type="button"
+                                onClick={() => handleQuickAddCustomToPreview(s)}
+                                className="px-2 py-1 rounded-full bg-white border border-[#BBD6CA] text-[10px] font-bold text-[#154C3D]"
+                              >
+                                + {s.name}
+                              </button>
+                            ))}
+                        </div>
+                      </div>
+                    )}
+                    <input
+                      type="text"
+                      value={paName}
+                      onChange={(e) => setPaName(e.target.value)}
+                      placeholder="New exercise (e.g. Cable Fly)"
+                      className="w-full rounded-xl bg-white border border-[#C5DDD3] px-3 py-2 text-xs font-medium text-[#0E2F26] outline-none"
+                    />
+                    <div className="flex flex-wrap gap-1">
+                      {MUSCLE_GROUPS.map((m) => (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() => setPaMuscle(m.id)}
+                          className={`px-2 py-1 rounded-lg text-[10px] font-bold border ${
+                            paMuscle === m.id ? 'bg-[#1D7A5F] border-[#1D7A5F] text-white' : 'bg-white border-[#C5DDD3] text-[#3C6658]'
+                          }`}
+                        >
+                          {m.label}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="grid grid-cols-4 gap-1.5 text-[10px] font-bold text-[#3C6658]">
+                      <label className="space-y-0.5">
+                        <span>Sets</span>
+                        <input type="number" min={1} max={8} value={paSets} onChange={(e) => setPaSets(Number(e.target.value) || 3)} className="w-full rounded-lg bg-white border border-[#C5DDD3] px-2 py-1 text-xs text-[#0E2F26] outline-none" />
+                      </label>
+                      <label className="space-y-0.5">
+                        <span>Reps</span>
+                        <input type="number" min={1} max={50} value={paReps} onChange={(e) => setPaReps(Number(e.target.value) || 10)} className="w-full rounded-lg bg-white border border-[#C5DDD3] px-2 py-1 text-xs text-[#0E2F26] outline-none" />
+                      </label>
+                      <label className="space-y-0.5">
+                        <span>Work(s)</span>
+                        <input type="number" min={15} max={180} value={paWorkSec} onChange={(e) => setPaWorkSec(Number(e.target.value) || 55)} className="w-full rounded-lg bg-white border border-[#C5DDD3] px-2 py-1 text-xs text-[#0E2F26] outline-none" />
+                      </label>
+                      <label className="space-y-0.5">
+                        <span>Rest(s)</span>
+                        <input type="number" min={0} max={240} value={paRestSec} onChange={(e) => setPaRestSec(Number(e.target.value) || 60)} className="w-full rounded-lg bg-white border border-[#C5DDD3] px-2 py-1 text-xs text-[#0E2F26] outline-none" />
+                      </label>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleAddPreviewExercise}
+                      className="w-full py-2 rounded-xl bg-[#1D7A5F] text-white text-xs font-bold"
+                    >
+                      Save Exercise to Session
+                    </button>
                   </div>
-                ))}
+                )}
               </div>
 
               <div className="flex gap-2 pt-0.5">
@@ -534,6 +854,7 @@ export default function WorkoutPage() {
               weightKg={profile.weightGoalKg || 68}
               onCancel={() => setActiveDeck(null)}
               onCustomExerciseAdded={setCustomExercises}
+              onExercisesChange={persistPlanList}
               onFinish={handleFinishDeck}
             />
           )}
@@ -682,7 +1003,7 @@ export default function WorkoutPage() {
                 )}
               </div>
 
-              {WORKOUT_TEMPLATES.map((tpl) => {
+              {effectiveTemplates.map((tpl) => {
                 const tplBurn = estimateWorkoutCalories(tpl.type, tpl.durationMin, tpl.intensity, profile.weightGoalKg || 68);
                 const pips = tpl.intensity === 'intense' ? 3 : tpl.intensity === 'moderate' ? 2 : 1;
                 return (

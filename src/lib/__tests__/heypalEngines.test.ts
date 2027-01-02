@@ -27,7 +27,10 @@ import {
   estimateWorkoutCalories,
 } from '../workoutStats';
 import {
+  applyPlanOverrides,
   computeProgressiveOverload,
+  estimateExercisesDurationMin,
+  parseSetReps,
   estimate1Rm,
   inferDemoKindFromMuscle,
   pickAdaptiveSuggestion,
@@ -367,5 +370,33 @@ describe('Workout Engine (workoutStats)', () => {
     );
     const pick = pickAdaptiveSuggestion(rec);
     expect(pick.muscle).not.toBe('legs');
+  });
+
+  it('applies per-session plan overrides, duration math, and rep label parsing', () => {
+    expect(parseSetReps('3 × 10–12')).toBe(10);
+    expect(parseSetReps('4 x 15')).toBe(15);
+    expect(parseSetReps('3 × 50s')).toBe(50);
+    expect(parseSetReps('custom', 12)).toBe(12);
+
+    const customEx = [
+      {
+        name: 'Cable Fly',
+        sets: '3 × 12',
+        setCount: 3,
+        workSec: 60,
+        restSec: 60,
+        demoKind: 'raise' as const,
+        formCues: ['a', 'b', 'c'] as [string, string, string],
+        videoQuery: 'cable fly',
+      },
+    ];
+    expect(estimateExercisesDurationMin(customEx, 40)).toBe(6);
+
+    const basePlan = { id: 'push', durationMin: 40, exercises: [] as typeof customEx };
+    const overridden = applyPlanOverrides(basePlan, { push: customEx });
+    expect(overridden.exercises.length).toBe(1);
+    expect(overridden.exercises[0].name).toBe('Cable Fly');
+    expect(overridden.durationMin).toBe(6);
+    expect(applyPlanOverrides(basePlan, {})).toBe(basePlan);
   });
 });

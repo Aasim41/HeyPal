@@ -35,6 +35,7 @@ export interface OverloadSuggestion {
 
 const HISTORY_KEY = 'heypal_exercise_history_v1';
 const CUSTOM_EX_KEY = 'heypal_custom_exercises_v1';
+const PLAN_OVERRIDES_KEY = 'heypal_plan_overrides_v1';
 const MAX_HISTORY_PER_EX = 30;
 
 function safeKey(name: string): string {
@@ -287,4 +288,65 @@ export function saveCustomExercises(items: CustomExerciseItem[]): void {
   try {
     localStorage.setItem(CUSTOM_EX_KEY, JSON.stringify(items.slice(0, 60)));
   } catch {}
+}
+
+export type PlanOverridesMap = Record<string, WorkoutTemplateExercise[]>;
+
+export function loadPlanOverrides(): PlanOverridesMap {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = localStorage.getItem(PLAN_OVERRIDES_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+export function savePlanOverrides(overrides: PlanOverridesMap): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(PLAN_OVERRIDES_KEY, JSON.stringify(overrides));
+  } catch {}
+}
+
+export function estimateExercisesDurationMin(exercises: WorkoutTemplateExercise[], fallbackMin: number): number {
+  if (!exercises || exercises.length === 0) return fallbackMin;
+  const totalSec = exercises.reduce((sum, ex) => sum + Math.max(1, ex.setCount) * (Math.max(15, ex.workSec) + Math.max(0, ex.restSec)), 0);
+  return Math.max(5, Math.round(totalSec / 60));
+}
+
+export function applyPlanOverrides<T extends { id: string; durationMin: number; exercises: WorkoutTemplateExercise[] }>(
+  template: T,
+  overrides: PlanOverridesMap
+): T {
+  const customList = overrides[template.id];
+  if (!Array.isArray(customList) || customList.length === 0) return template;
+  return {
+    ...template,
+    exercises: customList,
+    durationMin: estimateExercisesDurationMin(customList, template.durationMin),
+  };
+}
+
+export function setPlanExercises(planId: string, exercises: WorkoutTemplateExercise[]): PlanOverridesMap {
+  const next = { ...loadPlanOverrides(), [planId]: exercises };
+  savePlanOverrides(next);
+  return next;
+}
+
+export function resetPlanOverride(planId: string): PlanOverridesMap {
+  const next = { ...loadPlanOverrides() };
+  delete next[planId];
+  savePlanOverrides(next);
+  return next;
+}
+
+export function parseSetReps(setsLabel: string, fallback: number = 10): number {
+  const m = String(setsLabel || '').match(/[×x]\s*(\d+)/i);
+  if (m && m[1]) {
+    const n = parseInt(m[1], 10);
+    if (Number.isFinite(n) && n > 0) return n;
+  }
+  return fallback;
 }

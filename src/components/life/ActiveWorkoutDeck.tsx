@@ -9,10 +9,12 @@ import {
   Flame,
   Flag,
   Pause,
+  Pencil,
   Play,
   Plus,
   SkipForward,
   Timer,
+  Trash2,
   X,
 } from 'lucide-react';
 import { CircularProgress } from '@/components/CircularProgress';
@@ -28,6 +30,7 @@ import {
   inferDemoKindFromMuscle,
   loadCustomExercises,
   loadExerciseHistory,
+  parseSetReps,
   saveCustomExercises,
   saveExerciseSetLogs,
   toTemplateExercise,
@@ -44,6 +47,7 @@ interface ActiveWorkoutDeckProps {
   weightKg: number;
   onCancel: () => void;
   onCustomExerciseAdded?: (items: CustomExerciseItem[]) => void;
+  onExercisesChange?: (planId: string, exercises: WorkoutTemplateExercise[]) => void;
   onFinish: (result: {
     durationMin: number;
     caloriesEst: number;
@@ -68,11 +72,18 @@ export function ActiveWorkoutDeck({
   weightKg,
   onCancel,
   onCustomExerciseAdded,
+  onExercisesChange,
   onFinish,
 }: ActiveWorkoutDeckProps) {
   const [exercises, setExercises] = useState<WorkoutTemplateExercise[]>(() => [...template.exercises]);
   const [savedCustom, setSavedCustom] = useState<CustomExerciseItem[]>([]);
   const [showAddEx, setShowAddEx] = useState(false);
+  const [showEditEx, setShowEditEx] = useState(false);
+  const [editName, setEditName] = useState('');
+  const [editSets, setEditSets] = useState(3);
+  const [editReps, setEditReps] = useState(10);
+  const [editWorkSec, setEditWorkSec] = useState(55);
+  const [editRestSec, setEditRestSec] = useState(60);
   const [newName, setNewName] = useState('');
   const [newMuscle, setNewMuscle] = useState<MuscleGroupId>(template.muscles[0] || 'chest');
   const [newSets, setNewSets] = useState(3);
@@ -228,10 +239,76 @@ export function ActiveWorkoutDeck({
     const target = exercises[safeIdx];
     setExIdx(safeIdx);
     setSetIdx(0);
+    setShowEditEx(false);
     setPhase('ready');
     setPhaseTotalSec(target.workSec);
     setPhaseRemaining(target.workSec);
     setRunning(false);
+  };
+
+  const openEditCurrent = () => {
+    if (showEditEx) {
+      setShowEditEx(false);
+      return;
+    }
+    setEditName(curEx.name);
+    setEditSets(curEx.setCount);
+    setEditReps(parseSetReps(curEx.sets, 10));
+    setEditWorkSec(curEx.workSec);
+    setEditRestSec(curEx.restSec);
+    setShowEditEx(true);
+  };
+
+  const handleSaveEditCurrent = () => {
+    const trimmed = editName.trim();
+    if (!trimmed) {
+      toast.error('Exercise name cannot be empty');
+      return;
+    }
+    const safeSets = Math.max(1, Math.min(8, Math.round(editSets || 3)));
+    const safeReps = Math.max(1, Math.min(100, Math.round(editReps || 10)));
+    const safeWork = Math.max(15, Math.min(180, Math.round(editWorkSec || 55)));
+    const safeRest = Math.max(0, Math.min(240, Math.round(editRestSec || 60)));
+    const isTimed = /s$/i.test(curEx.sets.trim());
+    const updatedEx: WorkoutTemplateExercise = {
+      ...curEx,
+      name: trimmed,
+      setCount: safeSets,
+      sets: isTimed ? `${safeSets} × ${safeReps}s` : `${safeSets} × ${safeReps}`,
+      workSec: safeWork,
+      restSec: safeRest,
+    };
+    const nextList = exercises.map((ex, i) => (i === exIdx ? updatedEx : ex));
+    setExercises(nextList);
+    onExercisesChange?.(template.id, nextList);
+    if (setIdx >= safeSets) setSetIdx(safeSets - 1);
+    if (phase === 'ready') {
+      setPhaseTotalSec(safeWork);
+      setPhaseRemaining(safeWork);
+    }
+    setShowEditEx(false);
+    toast.success(`Updated ${trimmed}`);
+  };
+
+  const handleDeleteCurrent = () => {
+    if (exercises.length <= 1) {
+      toast.error('Keep at least 1 exercise in the session');
+      return;
+    }
+    const removedName = curEx.name;
+    const nextList = exercises.filter((_, i) => i !== exIdx);
+    const nextIdx = Math.min(exIdx, nextList.length - 1);
+    const nextTarget = nextList[nextIdx];
+    setExercises(nextList);
+    onExercisesChange?.(template.id, nextList);
+    setExIdx(nextIdx);
+    setSetIdx(0);
+    setShowEditEx(false);
+    setPhase('ready');
+    setPhaseTotalSec(nextTarget.workSec);
+    setPhaseRemaining(nextTarget.workSec);
+    setRunning(false);
+    toast.success(`Removed ${removedName}`);
   };
 
   const handleAddSessionExercise = () => {
@@ -252,7 +329,9 @@ export function ActiveWorkoutDeck({
       createdAt: nowISO(),
     };
     const nextEx = toTemplateExercise(item);
-    setExercises((prev) => [...prev, nextEx]);
+    const nextList = [...exercises, nextEx];
+    setExercises(nextList);
+    onExercisesChange?.(template.id, nextList);
 
     // Also persist to My Exercises (avoid exact-name duplicates)
     const exists = savedCustom.some((x) => x.name.trim().toLowerCase() === trimmed.toLowerCase());
@@ -269,7 +348,9 @@ export function ActiveWorkoutDeck({
   };
 
   const handleQuickAddSaved = (item: CustomExerciseItem) => {
-    setExercises((prev) => [...prev, toTemplateExercise(item)]);
+    const nextList = [...exercises, toTemplateExercise(item)];
+    setExercises(nextList);
+    onExercisesChange?.(template.id, nextList);
     toast.success(`Added ${item.name} to session`);
   };
 
@@ -477,16 +558,80 @@ export function ActiveWorkoutDeck({
         >
           <div className="bg-white text-[#153B30] rounded-2xl p-3.5 space-y-2.5">
             <div className="flex items-start justify-between gap-2">
-              <div>
+              <div className="min-w-0">
                 <p className="text-[10px] font-bold uppercase text-[#568070]">
                   Exercise {exIdx + 1} of {exercises.length}
                 </p>
-                <h4 className="font-display font-bold text-base leading-tight">{curEx.name}</h4>
+                <h4 className="font-display font-bold text-base leading-tight truncate">{curEx.name}</h4>
               </div>
-              <span className="px-2.5 py-1 rounded-full bg-[#EAF4F0] text-[#154C3D] text-[10px] font-bold shrink-0">
-                {curEx.sets}
-              </span>
+              <div className="flex items-center gap-1 shrink-0">
+                <span className="px-2 py-1 rounded-full bg-[#EAF4F0] text-[#154C3D] text-[10px] font-bold">
+                  {curEx.sets}
+                </span>
+                <button
+                  type="button"
+                  onClick={openEditCurrent}
+                  className={`p-1.5 rounded-lg border ${showEditEx ? 'bg-[#0E2F26] border-[#0E2F26] text-[#7CE0B9]' : 'bg-[#F4FAF7] border-[#D4E6DF] text-[#154C3D]'}`}
+                  aria-label="Edit exercise"
+                >
+                  <Pencil className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDeleteCurrent}
+                  className="p-1.5 rounded-lg bg-[#FDF3EE] border border-[#F0D6C9] text-[#A24B24]"
+                  aria-label="Delete exercise from session"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </div>
             </div>
+
+            {showEditEx && (
+              <div className="rounded-xl bg-[#F4FAF7] border border-[#BBD6CA] p-2.5 space-y-2">
+                <input
+                  type="text"
+                  value={editName}
+                  onChange={(e) => setEditName(e.target.value)}
+                  placeholder="Exercise name"
+                  className="w-full rounded-lg bg-white border border-[#C5DDD3] px-2.5 py-1.5 text-xs font-medium text-[#0E2F26] outline-none"
+                />
+                <div className="grid grid-cols-4 gap-1.5 text-[10px] font-bold text-[#3C6658]">
+                  <label className="space-y-0.5">
+                    <span>Sets</span>
+                    <input type="number" min={1} max={8} value={editSets} onChange={(e) => setEditSets(Number(e.target.value) || 3)} className="w-full rounded-lg bg-white border border-[#C5DDD3] px-1.5 py-1 text-xs text-[#0E2F26] outline-none" />
+                  </label>
+                  <label className="space-y-0.5">
+                    <span>Reps</span>
+                    <input type="number" min={1} max={100} value={editReps} onChange={(e) => setEditReps(Number(e.target.value) || 10)} className="w-full rounded-lg bg-white border border-[#C5DDD3] px-1.5 py-1 text-xs text-[#0E2F26] outline-none" />
+                  </label>
+                  <label className="space-y-0.5">
+                    <span>Work(s)</span>
+                    <input type="number" min={15} max={180} value={editWorkSec} onChange={(e) => setEditWorkSec(Number(e.target.value) || 55)} className="w-full rounded-lg bg-white border border-[#C5DDD3] px-1.5 py-1 text-xs text-[#0E2F26] outline-none" />
+                  </label>
+                  <label className="space-y-0.5">
+                    <span>Rest(s)</span>
+                    <input type="number" min={0} max={240} value={editRestSec} onChange={(e) => setEditRestSec(Number(e.target.value) || 60)} className="w-full rounded-lg bg-white border border-[#C5DDD3] px-1.5 py-1 text-xs text-[#0E2F26] outline-none" />
+                  </label>
+                </div>
+                <div className="flex gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setShowEditEx(false)}
+                    className="px-3 py-1.5 rounded-lg bg-white border border-[#C5DDD3] text-[10px] font-bold text-[#3C6658]"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleSaveEditCurrent}
+                    className="flex-1 py-1.5 rounded-lg bg-[#0E2F26] text-[#7CE0B9] text-[10px] font-bold"
+                  >
+                    Save Changes
+                  </button>
+                </div>
+              </div>
+            )}
 
             {/* Progressive Overload Hint */}
             <div className="flex items-center justify-between text-[10px] px-2.5 py-1.5 rounded-xl bg-[#E9F6F0] border border-[#C2E3D4] text-[#14553F] font-semibold">
