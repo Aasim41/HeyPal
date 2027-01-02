@@ -19,10 +19,12 @@ public class HeyPalWorkoutWidget extends AppWidgetProvider {
         String todayText = "Tap to log workout";
         boolean enabled = true;
         int pct = 0;
+        boolean pineTheme = false;
 
         if (koraJson != null && !koraJson.isEmpty()) {
             try {
                 JSONObject obj = new JSONObject(koraJson);
+                pineTheme = HeyPalWidgetRefresh.isPineTheme(obj);
                 enabled = obj.optBoolean("workoutsEnabled", false);
                 daysText = obj.optString("workoutWeekText", "0/4");
                 streakText = obj.optString("workoutStreak", "0d streak");
@@ -37,6 +39,11 @@ public class HeyPalWorkoutWidget extends AppWidgetProvider {
         views.setTextViewText(R.id.workout_widget_streak, enabled ? streakText : "Opt-in");
         views.setTextViewText(R.id.workout_widget_today, enabled ? todayText : "Enable Workout in Account");
         views.setProgressBar(R.id.workout_widget_progress, 100, enabled ? pct : 0, false);
+
+        HeyPalWidgetRefresh.applyRootBg(views, R.id.workout_widget_root, pineTheme, R.drawable.heypal_widget_bg_sage);
+        views.setTextColor(R.id.workout_widget_streak, pineTheme ? 0xFFF5BE98 : 0xFFB56338);
+        views.setTextColor(R.id.workout_widget_days, pineTheme ? 0xFFFAF6F1 : 0xFF154C3D);
+        views.setTextColor(R.id.workout_widget_today, pineTheme ? 0xFFCBE8DA : 0xFF3A5848);
 
         views.setOnClickPendingIntent(
             R.id.workout_widget_root,

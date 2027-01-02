@@ -19,6 +19,7 @@ import { emitDataUpdated } from './dataEvents';
 import { detectRecurringExpenses } from './recurringDetector';
 import { suggestHabitReminderTime } from './adaptiveEngine';
 import { decryptText } from './koraCrypto';
+import { isQuietModeActive } from './quietMode';
 
 export const ALARM_CHANNEL_ID = 'heypal_alarms_v2';
 export const AUTO_LOG_CHANNEL_ID = 'heypal_auto_logs_v2';
@@ -592,6 +593,12 @@ export async function scheduleStaggeredDailyFlow(profile: DBKoraProfile): Promis
     try {
       await LocalNotifications.cancel({ notifications: cancelIds.map((id) => ({ id })) });
     } catch {}
+  }
+
+  // Quiet Hours / Exam Mode pauses all non-alarm nudges (water, mood, games, levels, summary)
+  // while keeping exact alarms and medicine reminders ringing on time.
+  if (isQuietModeActive()) {
+    return 0;
   }
 
   const firstName = (profile.userName || '').trim().split(' ')[0] || 'there';

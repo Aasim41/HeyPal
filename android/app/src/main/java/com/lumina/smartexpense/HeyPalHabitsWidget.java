@@ -20,10 +20,12 @@ public class HeyPalHabitsWidget extends AppWidgetProvider {
         String topHabitId = "";
         String topHabitName = "";
         int pct = 0;
+        boolean pineTheme = false;
 
         if (koraJson != null && !koraJson.isEmpty()) {
             try {
                 JSONObject obj = new JSONObject(koraJson);
+                pineTheme = HeyPalWidgetRefresh.isPineTheme(obj);
                 doneText = obj.optString("habitsDoneText", "0/0");
                 streakText = obj.optString("habitsStreak", "0d streak");
                 nextText = obj.optString("nextHabits", "All habits complete");
@@ -39,6 +41,11 @@ public class HeyPalHabitsWidget extends AppWidgetProvider {
         views.setTextViewText(R.id.habits_widget_streak, streakText);
         views.setTextViewText(R.id.habits_widget_next, nextText);
         views.setProgressBar(R.id.habits_widget_progress, 100, pct, false);
+
+        HeyPalWidgetRefresh.applyRootBg(views, R.id.habits_widget_root, pineTheme, R.drawable.heypal_widget_bg_sage);
+        views.setTextColor(R.id.habits_widget_streak, pineTheme ? 0xFF7CE0B9 : 0xFF1D7A5F);
+        views.setTextColor(R.id.habits_widget_done, pineTheme ? 0xFFFAF6F1 : 0xFF1A382B);
+        views.setTextColor(R.id.habits_widget_next, pineTheme ? 0xFFCBE8DA : 0xFF3A5848);
 
         views.setOnClickPendingIntent(
             R.id.habits_widget_root,

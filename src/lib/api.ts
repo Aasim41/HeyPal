@@ -15,6 +15,7 @@ import { cleanMerchantName, normalizeAmount } from './cleaner';
 import { forecastSpending } from './forecaster';
 import { parseCSV } from './csvParser';
 import { triggerAutoSnapshot } from './dataBackup';
+import { emitDataUpdated } from './dataEvents';
 import {
   computeSummary,
   computeCategories,
@@ -694,12 +695,41 @@ export const getBalances = async () => {
 export const settleSplitMember = async (memberName: string) => {
   const members = await db.splitMembers.toArray();
   const targetMembers = members.filter(m => m.name.toLowerCase() === memberName.toLowerCase() && m.is_paid !== 'true');
+  let settledCount = 0;
+  let settledAmount = 0;
   for (const m of targetMembers) {
-    if (m.id) {
-      await db.splitMembers.update(m.id, { is_paid: 'true' });
+    if (!m.id) continue;
+    await db.splitMembers.update(m.id, { is_paid: 'true' });
+    const bill = await db.splitBills.get(m.bill_id).catch(() => undefined);
+    const shareAmt = Math.max(0, Number(m.share_amount) || 0);
+    if (shareAmt > 0) {
+      const txId = `split_settle_${m.id}`;
+      const existing = await db.transactions.get(txId).catch(() => undefined);
+      if (!existing) {
+        const label = bill?.title ? `Split settled: ${m.name} (${bill.title})` : `Split settled: ${m.name}`;
+        await db.transactions.put({
+          id: txId,
+          amount: shareAmt,
+          amount_paise: toPaise(shareAmt),
+          currency: 'INR',
+          type: 'credit',
+          merchant_raw: label,
+          merchant_clean: `Split settled: ${m.name}`,
+          category: 'Settlement',
+          date: todayISO(),
+          status: 'confirmed',
+          source: 'manual_entry',
+          created_at: nowISO(),
+        });
+      }
+      settledAmount += shareAmt;
     }
+    settledCount += 1;
   }
-  return true;
+  if (settledCount > 0) {
+    emitDataUpdated('money');
+  }
+  return { settledCount, settledAmount: Math.round(settledAmount * 100) / 100 };
 };
 
 export const createSplit = async (data: {
@@ -778,7 +808,31 @@ export const toggleSplitMemberPaid = async (billId: string, memberId: string) =>
   if (!member) return null;
   const newStatus = member.is_paid === 'true' ? 'false' : 'true';
   await db.splitMembers.update(memberId, { is_paid: newStatus });
-  return { ...member, is_paid: newStatus };
+
+  const txId = `split_settle_${memberId}`;
+  const shareAmt = Math.max(0, Number(member.share_amount) || 0);
+  if (newStatus === 'true' && shareAmt > 0) {
+    const bill = await db.splitBills.get(billId).catch(() => undefined);
+    const label = bill?.title ? `Split settled: ${member.name} (${bill.title})` : `Split settled: ${member.name}`;
+    await db.transactions.put({
+      id: txId,
+      amount: shareAmt,
+      amount_paise: toPaise(shareAmt),
+      currency: 'INR',
+      type: 'credit',
+      merchant_raw: label,
+      merchant_clean: `Split settled: ${member.name}`,
+      category: 'Settlement',
+      date: todayISO(),
+      status: 'confirmed',
+      source: 'manual_entry',
+      created_at: nowISO(),
+    });
+  } else if (newStatus === 'false') {
+    await db.transactions.delete(txId).catch(() => {});
+  }
+  emitDataUpdated('money');
+  return { ...member, is_paid: newStatus, ledgerAmount: newStatus === 'true' ? shareAmt : 0 };
 };
 
 export const deleteSplit = async (id: string) => {

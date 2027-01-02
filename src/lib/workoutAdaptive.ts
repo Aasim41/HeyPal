@@ -1,4 +1,4 @@
-import type { ExerciseDemoKind, MuscleGroupId, MuscleRecoveryStatus, WorkoutTemplateExercise } from './workoutStats';
+import type { ExerciseDemoKind, MuscleGroupId, MuscleRecoveryStatus, WorkoutTemplate, WorkoutTemplateExercise } from './workoutStats';
 
 export type SetEffort = 'easy' | 'good' | 'hard';
 
@@ -36,6 +36,8 @@ export interface OverloadSuggestion {
 const HISTORY_KEY = 'heypal_exercise_history_v1';
 const CUSTOM_EX_KEY = 'heypal_custom_exercises_v1';
 const PLAN_OVERRIDES_KEY = 'heypal_plan_overrides_v1';
+const CUSTOM_PLANS_KEY = 'heypal_custom_plans_v1';
+const EXERCISE_PRS_KEY = 'heypal_exercise_prs_v1';
 const MAX_HISTORY_PER_EX = 30;
 
 function safeKey(name: string): string {
@@ -349,4 +351,116 @@ export function parseSetReps(setsLabel: string, fallback: number = 10): number {
     if (Number.isFinite(n) && n > 0) return n;
   }
   return fallback;
+}
+
+export function moveExercise(
+  list: WorkoutTemplateExercise[],
+  index: number,
+  direction: -1 | 1
+): WorkoutTemplateExercise[] {
+  const target = index + direction;
+  if (index < 0 || index >= list.length || target < 0 || target >= list.length) return list;
+  const copy = [...list];
+  const [item] = copy.splice(index, 1);
+  copy.splice(target, 0, item);
+  return copy;
+}
+
+// ── Custom Named Workout Plans ──────────────────────────────────────
+
+export function loadCustomPlans(): WorkoutTemplate[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = localStorage.getItem(CUSTOM_PLANS_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveCustomPlans(plans: WorkoutTemplate[]): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(CUSTOM_PLANS_KEY, JSON.stringify(plans.slice(0, 30)));
+  } catch {}
+}
+
+export function updateCustomPlanExercises(planId: string, exercises: WorkoutTemplateExercise[]): WorkoutTemplate[] {
+  const plans = loadCustomPlans();
+  const next = plans.map((p) =>
+    p.id === planId
+      ? { ...p, exercises, durationMin: estimateExercisesDurationMin(exercises, p.durationMin) }
+      : p
+  );
+  saveCustomPlans(next);
+  return next;
+}
+
+export function deleteCustomPlan(planId: string): WorkoutTemplate[] {
+  const next = loadCustomPlans().filter((p) => p.id !== planId);
+  saveCustomPlans(next);
+  return next;
+}
+
+// ── Live Personal Records (PR Trophy Shelf) ─────────────────────────
+
+export interface ExercisePrRecord {
+  exerciseName: string;
+  weightKg: number;
+  reps: number;
+  estimated1Rm: number;
+  reason: '1RM' | 'Reps';
+  date: string;
+}
+
+export function loadExercisePrs(): ExercisePrRecord[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = localStorage.getItem(EXERCISE_PRS_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveExercisePr(pr: ExercisePrRecord): ExercisePrRecord[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const existing = loadExercisePrs().filter((p) => safeKey(p.exerciseName) !== safeKey(pr.exerciseName));
+    const next = [pr, ...existing].slice(0, 40);
+    localStorage.setItem(EXERCISE_PRS_KEY, JSON.stringify(next));
+    return next;
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Detects whether a newly completed set beats prior history (never fires on first baseline set).
+ */
+export function detectSetPr(
+  exerciseName: string,
+  weightKg: number,
+  reps: number,
+  priorLogs: ExerciseSetLog[],
+  dateIso: string
+): ExercisePrRecord | null {
+  const matching = priorLogs.filter((l) => safeKey(l.exerciseName) === safeKey(exerciseName));
+  if (matching.length === 0) return null;
+
+  const new1Rm = estimate1Rm(weightKg, reps);
+  const prevBest1Rm = matching.reduce((mx, l) => Math.max(mx, estimate1Rm(l.weightKg, l.reps)), 0);
+  const prevBestRepsAtSameOrHigher = matching
+    .filter((l) => l.weightKg >= weightKg)
+    .reduce((mx, l) => Math.max(mx, l.reps), 0);
+
+  if (new1Rm > 0 && new1Rm > prevBest1Rm) {
+    return { exerciseName, weightKg, reps, estimated1Rm: new1Rm, reason: '1RM', date: dateIso };
+  }
+  if (weightKg >= 0 && prevBestRepsAtSameOrHigher > 0 && reps > prevBestRepsAtSameOrHigher) {
+    return { exerciseName, weightKg, reps, estimated1Rm: new1Rm, reason: 'Reps', date: dateIso };
+  }
+  return null;
 }

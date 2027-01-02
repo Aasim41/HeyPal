@@ -7,15 +7,30 @@ import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Build;
+import android.widget.RemoteViews;
+
+import org.json.JSONObject;
 
 /**
- * Shared helper for refreshing all 4 HeyPal Home Screen widgets instantly,
+ * Shared helper for refreshing all 5 HeyPal Home Screen widgets instantly,
  * creating deep-link PendingIntents, and creating silent BroadcastReceiver actions
  * that NEVER launch the app.
  */
 public final class HeyPalWidgetRefresh {
 
     private HeyPalWidgetRefresh() {}
+
+    static boolean isPineTheme(JSONObject obj) {
+        return obj != null && "pine".equals(obj.optString("widgetTheme", "cream"));
+    }
+
+    static void applyRootBg(RemoteViews views, int rootId, boolean pine, int defaultDrawableRes) {
+        views.setInt(rootId, "setBackgroundResource", pine ? R.drawable.heypal_widget_bg_pine : defaultDrawableRes);
+    }
+
+    static void applyPillBg(RemoteViews views, int pillId, boolean pine, int defaultDrawableRes) {
+        views.setInt(pillId, "setBackgroundResource", pine ? R.drawable.heypal_widget_pill_pine_soft : defaultDrawableRes);
+    }
 
     static PendingIntent createDeepLinkIntent(Context context, String uriStr, int requestCode) {
         Intent intent = new Intent(context, MainActivity.class);

@@ -65,6 +65,16 @@ import {
 } from '@/lib/koraCompanionEngine';
 import { isMinorUser } from '@/lib/koraSafety';
 import { getStorageHealthReport, type StorageHealthReport } from '@/lib/storageHealth';
+import {
+  clearQuietMode,
+  formatQuietRemaining,
+  getQuietModeState,
+  setQuietModeForHours,
+  setQuietModeUntilDate,
+  setQuietModeUntilEndOfDay,
+  type QuietModeState,
+} from '@/lib/quietMode';
+import { getWidgetTheme, setWidgetTheme, type WidgetThemeMode } from '@/lib/koraWidgetBridge';
 import { appNavigate } from '@/lib/utils';
 import toast from 'react-hot-toast';
 
@@ -98,6 +108,9 @@ export default function AccountPage() {
   const [backupBusy, setBackupBusy] = useState(false);
   const [faqOpen, setFaqOpen] = useState(false);
   const [storageHealth, setStorageHealth] = useState<StorageHealthReport | null>(null);
+  const [quietState, setQuietState] = useState<QuietModeState>({ untilIso: null, label: '' });
+  const [quietDate, setQuietDate] = useState('');
+  const [widgetTheme, setWidgetThemeState] = useState<WidgetThemeMode>('cream');
 
   const scopeRef = useKoraGsapEntrance([Boolean(form)]);
 
@@ -114,6 +127,8 @@ export default function AccountPage() {
     setHeightIn(String(conv.inches));
     setPermState(perm);
     setBatteryOk(batt);
+    setQuietState(getQuietModeState());
+    setWidgetThemeState(getWidgetTheme());
   }, []);
 
   useEffect(() => {
@@ -562,6 +577,107 @@ export default function AccountPage() {
                   <div className="grid grid-cols-7 gap-1">
                     {DAY_LABELS.map((d, i) => (
                       <button key={i} type="button" onClick={() => toggleRestDay(i)} className={`h-8 rounded-lg text-[11px] font-bold border ${(form.restDays || []).includes(i) ? 'bg-[#7A543B] border-[#7A543B] text-white' : 'bg-[#FAF6F1] border-[#E3D4C5] text-[#6B4D38]'}`}>{d}</button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Quiet Hours / Exam Mode */}
+                <div className="p-3 rounded-xl bg-[#FAF6F1] border border-[#E5D7C8] space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <p className="text-[11px] font-bold text-[#3F2C21]">Quiet Hours / Exam Mode</p>
+                      <p className="text-[10px] text-[#8A6D57]">
+                        {quietState.untilIso
+                          ? `${quietState.label} · ${formatQuietRemaining(quietState.untilIso)}`
+                          : 'Mutes nudges only — exact alarms & medicines still ring'}
+                      </p>
+                    </div>
+                    {quietState.untilIso && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          setQuietState(clearQuietMode());
+                          if (form) await scheduleStaggeredDailyFlow(form);
+                          toast.success('Daily nudges resumed');
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-[#2A6B4F] text-white text-[10px] font-bold shrink-0"
+                      >
+                        Resume
+                      </button>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const s = setQuietModeForHours(2, 'Quiet 2h');
+                        setQuietState(s);
+                        if (form) await scheduleStaggeredDailyFlow(form);
+                        toast.success('Nudges muted for 2 hours');
+                      }}
+                      className="flex-1 py-1.5 rounded-lg bg-white border border-[#DECDBE] text-[10px] font-bold text-[#5E402B]"
+                    >
+                      2h
+                    </button>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const s = setQuietModeUntilEndOfDay();
+                        setQuietState(s);
+                        if (form) await scheduleStaggeredDailyFlow(form);
+                        toast.success('Nudges muted for today');
+                      }}
+                      className="flex-1 py-1.5 rounded-lg bg-white border border-[#DECDBE] text-[10px] font-bold text-[#5E402B]"
+                    >
+                      Today
+                    </button>
+                    <input
+                      type="date"
+                      value={quietDate}
+                      onChange={async (e) => {
+                        const v = e.target.value;
+                        setQuietDate(v);
+                        if (!v) return;
+                        const s = setQuietModeUntilDate(v);
+                        setQuietState(s);
+                        if (form) await scheduleStaggeredDailyFlow(form);
+                        toast.success(`Exam Mode until ${v}`);
+                      }}
+                      className="rounded-lg bg-white border border-[#DECDBE] px-2 py-1 text-[10px] font-bold text-[#5E402B] outline-none"
+                      aria-label="Mute nudges until date"
+                    />
+                  </div>
+                </div>
+
+                {/* Home Screen Widgets Theme Toggle */}
+                <div className="p-3 rounded-xl bg-[#F4F7F3] border border-[#CFE3D6] flex items-center justify-between gap-2">
+                  <div>
+                    <p className="text-[11px] font-bold text-[#1A382B]">Home Widget Theme</p>
+                    <p className="text-[10px] text-[#5D7466]">Updates all 5 Android widgets instantly</p>
+                  </div>
+                  <div className="flex p-0.5 rounded-xl bg-white border border-[#C6DCCB] shrink-0">
+                    {([
+                      { id: 'cream', label: 'Cream' },
+                      { id: 'pine', label: 'Dark Pine' },
+                    ] as Array<{ id: WidgetThemeMode; label: string }>).map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={async () => {
+                          setWidgetThemeState(opt.id);
+                          await setWidgetTheme(opt.id);
+                          toast.success(`Widgets set to ${opt.label}`);
+                        }}
+                        className={`px-2.5 py-1 rounded-lg text-[10px] font-bold transition-colors ${
+                          widgetTheme === opt.id
+                            ? opt.id === 'pine'
+                              ? 'bg-[#0E2F26] text-[#7CE0B9]'
+                              : 'bg-[#FAF6F1] text-[#3F2C21] border border-[#E0CFC0]'
+                            : 'text-[#6A8174]'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
                     ))}
                   </div>
                 </div>

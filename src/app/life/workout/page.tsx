@@ -16,6 +16,8 @@ import {
   Trash2,
   Trophy,
   ChevronRight,
+  ChevronUp,
+  ChevronDown,
   Clock,
   Sparkles,
   Award,
@@ -51,18 +53,25 @@ import {
 import {
   applyPlanOverrides,
   computeBest1RmByExercise,
+  deleteCustomPlan,
   estimateExercisesDurationMin,
   inferDemoKindFromMuscle,
   loadCustomExercises,
+  loadCustomPlans,
   loadExerciseHistory,
+  loadExercisePrs,
   loadPlanOverrides,
+  moveExercise,
   parseSetReps,
   pickAdaptiveSuggestion,
   resetPlanOverride,
   saveCustomExercises,
+  saveCustomPlans,
   setPlanExercises,
   toTemplateExercise,
+  updateCustomPlanExercises,
   type CustomExerciseItem,
+  type ExercisePrRecord,
   type ExerciseSetLog,
   type PlanOverridesMap,
 } from '@/lib/workoutAdaptive';
@@ -92,7 +101,15 @@ export default function WorkoutPage() {
   const [activeDeck, setActiveDeck] = useState<WorkoutTemplate | null>(null);
   const [selectedCell, setSelectedCell] = useState<HeatmapCell | null>(null);
   const [customExercises, setCustomExercises] = useState<CustomExerciseItem[]>([]);
+  const [customPlans, setCustomPlans] = useState<WorkoutTemplate[]>([]);
+  const [exercisePrs, setExercisePrs] = useState<ExercisePrRecord[]>([]);
   const [planOverrides, setPlanOverrides] = useState<PlanOverridesMap>({});
+  const [showNewPlan, setShowNewPlan] = useState(false);
+  const [npName, setNpName] = useState('');
+  const [npFocus, setNpFocus] = useState('');
+  const [npIntensity, setNpIntensity] = useState<'light' | 'moderate' | 'intense'>('moderate');
+  const [npMuscles, setNpMuscles] = useState<MuscleGroupId[]>(['chest', 'arms']);
+  const [npFirstEx, setNpFirstEx] = useState('');
   const [exerciseLogs, setExerciseLogs] = useState<ExerciseSetLog[]>([]);
   const [showAddCustom, setShowAddCustom] = useState(false);
   const [editingPreviewIdx, setEditingPreviewIdx] = useState<number | null>(null);
@@ -134,6 +151,8 @@ export default function WorkoutPage() {
       setProfile(p);
       setWorkouts(list);
       setCustomExercises(loadCustomExercises());
+      setCustomPlans(loadCustomPlans());
+      setExercisePrs(loadExercisePrs());
       setPlanOverrides(loadPlanOverrides());
       setExerciseLogs(loadExerciseHistory());
     } finally {
@@ -162,8 +181,11 @@ export default function WorkoutPage() {
   const best1Rms = useMemo(() => computeBest1RmByExercise(exerciseLogs), [exerciseLogs]);
 
   const effectiveTemplates = useMemo(
-    () => WORKOUT_TEMPLATES.map((t) => applyPlanOverrides(t, planOverrides)),
-    [planOverrides]
+    () => [
+      ...customPlans,
+      ...WORKOUT_TEMPLATES.map((t) => applyPlanOverrides(t, planOverrides)),
+    ],
+    [customPlans, planOverrides]
   );
 
   const estCalories = useMemo(
@@ -229,9 +251,16 @@ export default function WorkoutPage() {
     caloriesEst: number;
     completedSets: number;
     totalSets: number;
+    prCount: number;
+    cleanRests: number;
   }) => {
     if (!activeDeck) return;
     try {
+      const extras = [
+        `${result.completedSets}/${result.totalSets} sets`,
+        result.prCount > 0 ? `${result.prCount} PR` : '',
+        result.cleanRests > 0 ? `${result.cleanRests} clean rests` : '',
+      ].filter(Boolean).join(' · ');
       await saveWorkoutEntry(
         {
           id: generateId(),
@@ -241,13 +270,14 @@ export default function WorkoutPage() {
           durationMin: Math.max(1, result.durationMin),
           caloriesEst: result.caloriesEst,
           intensity: activeDeck.intensity,
-          note: `${result.completedSets}/${result.totalSets} sets completed`,
+          note: extras,
           created_at: nowISO(),
         },
-        50
+        50 + result.prCount * 15
       );
       setActiveDeck(null);
       setExerciseLogs(loadExerciseHistory());
+      setExercisePrs(loadExercisePrs());
       setActiveTab('train');
     } catch {
       toast.error('Could not finish session');
@@ -292,9 +322,69 @@ export default function WorkoutPage() {
   };
 
   const persistPlanList = (planId: string, exercises: WorkoutTemplateExercise[]) => {
+    if (planId.startsWith('custom_plan_')) {
+      setCustomPlans(updateCustomPlanExercises(planId, exercises));
+      return;
+    }
     if (planId.startsWith('custom_')) return;
     const nextOverrides = setPlanExercises(planId, exercises);
     setPlanOverrides(nextOverrides);
+  };
+
+  const handleMovePreviewExercise = (idx: number, direction: -1 | 1) => {
+    if (!previewPlan) return;
+    const nextList = moveExercise(previewPlan.exercises, idx, direction);
+    if (nextList === previewPlan.exercises) return;
+    persistPlanList(previewPlan.id, nextList);
+    setPreviewPlan({ ...previewPlan, exercises: nextList });
+    if (editingPreviewIdx !== null) setEditingPreviewIdx(null);
+  };
+
+  const handleCreateCustomPlan = () => {
+    const name = npName.trim();
+    if (!name) {
+      toast.error('Enter a plan name');
+      return;
+    }
+    const primaryMuscle = npMuscles[0] || 'chest';
+    const firstExName = npFirstEx.trim() || `${name} Warm-Up Set`;
+    const firstEx = toTemplateExercise({
+      id: generateId(),
+      name: firstExName,
+      muscle: primaryMuscle,
+      setCount: 3,
+      targetReps: 10,
+      workSec: 55,
+      restSec: 60,
+      demoKind: inferDemoKindFromMuscle(firstExName, primaryMuscle),
+      createdAt: nowISO(),
+    });
+    const newPlan: WorkoutTemplate = {
+      id: `custom_plan_${generateId()}`,
+      name,
+      type: primaryMuscle === 'core' ? 'stretching' : 'gym',
+      durationMin: 6,
+      intensity: npIntensity,
+      focus: npFocus.trim() || 'Custom Workout Plan',
+      muscles: npMuscles.length > 0 ? npMuscles : ['chest'],
+      exercises: [firstEx],
+    };
+    const next = [newPlan, ...customPlans];
+    setCustomPlans(next);
+    saveCustomPlans(next);
+    setNpName('');
+    setNpFocus('');
+    setNpFirstEx('');
+    setShowNewPlan(false);
+    openPlanPreview(newPlan);
+    toast.success(`Created ${name} — add or edit exercises anytime`);
+  };
+
+  const handleDeleteCustomPlan = (planId: string) => {
+    const next = deleteCustomPlan(planId);
+    setCustomPlans(next);
+    setPreviewPlan(null);
+    toast.success('Custom plan deleted');
   };
 
   const handleOpenPreviewEdit = (idx: number, ex: WorkoutTemplateExercise) => {
@@ -617,7 +707,17 @@ export default function WorkoutPage() {
                   </p>
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0">
-                  {Boolean(planOverrides[previewPlan.id]) && (
+                  {previewPlan.id.startsWith('custom_plan_') && (
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteCustomPlan(previewPlan.id)}
+                      className="px-2 py-1 rounded-xl bg-[#FDF3EE] border border-[#F0D6C9] text-[#A24B24] text-[10px] font-bold flex items-center gap-1"
+                      title="Delete custom plan"
+                    >
+                      <Trash2 className="w-3 h-3" /> Delete
+                    </button>
+                  )}
+                  {!previewPlan.id.startsWith('custom_') && Boolean(planOverrides[previewPlan.id]) && (
                     <button
                       type="button"
                       onClick={handleResetPreviewPlan}
@@ -666,6 +766,26 @@ export default function WorkoutPage() {
                           </div>
                         </div>
                         <div className="flex items-center gap-1 shrink-0">
+                          <div className="flex flex-col gap-0.5">
+                            <button
+                              type="button"
+                              disabled={idx === 0}
+                              onClick={() => handleMovePreviewExercise(idx, -1)}
+                              className="p-0.5 rounded bg-white border border-[#D4E6DF] text-[#154C3D] disabled:opacity-30"
+                              aria-label={`Move ${ex.name} up`}
+                            >
+                              <ChevronUp className="w-3 h-3" />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={idx === previewPlan.exercises.length - 1}
+                              onClick={() => handleMovePreviewExercise(idx, 1)}
+                              className="p-0.5 rounded bg-white border border-[#D4E6DF] text-[#154C3D] disabled:opacity-30"
+                              aria-label={`Move ${ex.name} down`}
+                            >
+                              <ChevronDown className="w-3 h-3" />
+                            </button>
+                          </div>
                           <button
                             type="button"
                             onClick={() => handleOpenPreviewEdit(idx, ex)}
@@ -1003,6 +1123,95 @@ export default function WorkoutPage() {
                 )}
               </div>
 
+              {/* Create Your Own Named Workout Plan */}
+              <div className="bg-white border border-[#C2DCD2] rounded-3xl p-4 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-sm font-bold text-[#0E2F26]">Custom Workout Plans</h3>
+                  <button
+                    type="button"
+                    onClick={() => setShowNewPlan((v) => !v)}
+                    className="px-2.5 py-1 rounded-full bg-[#1D7A5F] text-white text-[10px] font-bold flex items-center gap-1"
+                  >
+                    <Plus className="w-3 h-3" /> {showNewPlan ? 'Close' : 'New Plan'}
+                  </button>
+                </div>
+                {showNewPlan ? (
+                  <div className="rounded-2xl bg-[#F4FAF7] border border-[#C5DDD3] p-3 space-y-2">
+                    <input
+                      type="text"
+                      value={npName}
+                      onChange={(e) => setNpName(e.target.value)}
+                      placeholder="Plan name (e.g. Upper Body, Home Calisthenics)"
+                      className="w-full rounded-xl bg-white border border-[#C5DDD3] px-3 py-2 text-xs font-medium text-[#0E2F26] outline-none"
+                    />
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <input
+                        type="text"
+                        value={npFocus}
+                        onChange={(e) => setNpFocus(e.target.value)}
+                        placeholder="Focus (e.g. Hypertrophy)"
+                        className="rounded-xl bg-white border border-[#C5DDD3] px-3 py-2 text-xs text-[#0E2F26] outline-none"
+                      />
+                      <input
+                        type="text"
+                        value={npFirstEx}
+                        onChange={(e) => setNpFirstEx(e.target.value)}
+                        placeholder="First exercise (optional)"
+                        className="rounded-xl bg-white border border-[#C5DDD3] px-3 py-2 text-xs text-[#0E2F26] outline-none"
+                      />
+                    </div>
+                    <div className="flex flex-wrap gap-1">
+                      {MUSCLE_GROUPS.map((m) => {
+                        const sel = npMuscles.includes(m.id);
+                        return (
+                          <button
+                            key={m.id}
+                            type="button"
+                            onClick={() =>
+                              setNpMuscles((prev) =>
+                                prev.includes(m.id)
+                                  ? prev.length > 1 ? prev.filter((x) => x !== m.id) : prev
+                                  : [...prev, m.id]
+                              )
+                            }
+                            className={`px-2 py-1 rounded-lg text-[10px] font-bold border ${
+                              sel ? 'bg-[#0E2F26] border-[#0E2F26] text-[#7CE0B9]' : 'bg-white border-[#C5DDD3] text-[#3C6658]'
+                            }`}
+                          >
+                            {m.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {(['light', 'moderate', 'intense'] as const).map((lvl) => (
+                        <button
+                          key={lvl}
+                          type="button"
+                          onClick={() => setNpIntensity(lvl)}
+                          className={`py-1.5 rounded-xl text-[10px] font-bold capitalize border ${
+                            npIntensity === lvl ? 'bg-[#1D7A5F] border-[#1D7A5F] text-white' : 'bg-white border-[#C5DDD3] text-[#3C6658]'
+                          }`}
+                        >
+                          {lvl}
+                        </button>
+                      ))}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleCreateCustomPlan}
+                      className="w-full py-2 rounded-xl bg-[#0E2F26] text-[#7CE0B9] text-xs font-bold"
+                    >
+                      Create &amp; Customize Plan
+                    </button>
+                  </div>
+                ) : (
+                  <p className="text-[11px] text-[#608577]">
+                    Build named workout plans, reorder exercises (↑/↓), and track PRs automatically.
+                  </p>
+                )}
+              </div>
+
               {effectiveTemplates.map((tpl) => {
                 const tplBurn = estimateWorkoutCalories(tpl.type, tpl.durationMin, tpl.intensity, profile.weightGoalKg || 68);
                 const pips = tpl.intensity === 'intense' ? 3 : tpl.intensity === 'moderate' ? 2 : 1;
@@ -1017,6 +1226,11 @@ export default function WorkoutPage() {
                       <div className="space-y-1 min-w-0">
                         <div className="flex items-center gap-2">
                           <h3 className="font-display font-bold text-base text-[#0E2F26]">{tpl.name}</h3>
+                          {tpl.id.startsWith('custom_plan_') && (
+                            <span className="px-1.5 py-0.5 rounded-full bg-[#FFF4E4] border border-[#E8C698] text-[#8E4C14] text-[9px] font-bold">
+                              Custom
+                            </span>
+                          )}
                           <span className="px-2 py-0.5 rounded-full bg-[#EAF4F0] text-[#154C3D] text-[10px] font-bold">
                             {tpl.durationMin}m
                           </span>
@@ -1196,6 +1410,31 @@ export default function WorkoutPage() {
                   </div>
                 </div>
               </div>
+
+              {/* Lift PR Trophy Shelf */}
+              {exercisePrs.length > 0 && (
+                <div className="bg-white border border-[#C2DCD2] rounded-3xl p-4 space-y-2.5">
+                  <div className="flex items-center gap-2">
+                    <Award className="w-4 h-4 text-[#C86D3B]" />
+                    <h3 className="text-sm font-bold text-[#0E2F26]">Lift PR Trophies</h3>
+                  </div>
+                  <div className="divide-y divide-[#E4EFEA]">
+                    {exercisePrs.slice(0, 8).map((pr) => (
+                      <div key={pr.exerciseName} className="py-2 flex items-center justify-between text-xs">
+                        <div className="min-w-0">
+                          <p className="font-bold text-[#0E2F26] truncate">{pr.exerciseName}</p>
+                          <p className="text-[10px] text-[#557B6D]">
+                            {pr.weightKg} kg × {pr.reps} · {pr.date}
+                          </p>
+                        </div>
+                        <span className="px-2 py-0.5 rounded-full bg-[#FFF4E4] border border-[#E8C698] text-[#8E4C14] text-[10px] font-bold shrink-0">
+                          {pr.reason === '1RM' ? `1RM ${pr.estimated1Rm}kg` : `${pr.reps} reps PR`}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               {/* Tap-to-Inspect 10-Week Heatmap */}
               <div className="bg-white border border-[#C2DCD2] rounded-3xl p-4 space-y-2.5">

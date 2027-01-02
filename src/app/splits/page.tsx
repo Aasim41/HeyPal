@@ -220,14 +220,23 @@ export default function SplitsPage() {
 
   const togglePaid = async (billId: string, memberId: string) => {
     try {
-      await toggleSplitMemberPaid(billId, memberId);
+      const res = await toggleSplitMemberPaid(billId, memberId);
       soundFX.playChaChing();
-      confetti({
-        particleCount: 35,
-        spread: 55,
-        origin: { y: 0.65 }
-      });
-      toast.success('Marked as settled!', { icon: '🎉' });
+      if (res?.is_paid === 'true') {
+        confetti({
+          particleCount: 35,
+          spread: 55,
+          origin: { y: 0.65 }
+        });
+        toast.success(
+          res.ledgerAmount && res.ledgerAmount > 0
+            ? `Paid! Added ${formatCurrency(res.ledgerAmount)} settlement to Money ledger.`
+            : 'Marked as settled!',
+          { icon: '🎉' }
+        );
+      } else {
+        toast.success('Marked unpaid & removed settlement entry.');
+      }
       fetchData();
     } catch (e) {
       toast.error('Failed to update status');
@@ -381,6 +390,17 @@ export default function SplitsPage() {
                               {formatCurrency(Math.abs(b.balance))}
                             </span>
                           </div>
+                          {isOwed && (
+                            <button
+                              type="button"
+                              onClick={() => handleShareWhatsApp(b.name, Math.abs(b.balance), 'our split bills')}
+                              className="p-2 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 hover:bg-emerald-500/25 active:scale-95 transition-all cursor-pointer"
+                              title="Send gentle WhatsApp reminder"
+                              aria-label={`Remind ${b.name} on WhatsApp`}
+                            >
+                              <MessageCircle className="w-3.5 h-3.5" />
+                            </button>
+                          )}
                           <button
                             onClick={() => setSettleModalOpen(b)}
                             className="btn-12 px-3.5 py-1.5 text-xs"

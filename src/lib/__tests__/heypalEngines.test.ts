@@ -17,6 +17,7 @@ import { detectCrisis, isMinorUser } from '../koraSafety';
 import { computeCelestialPosition } from '@/components/DynamicSkyBanner';
 import { getAffinityTier, getPatAvailability, isCareTrioComplete } from '../buddyCare';
 import { getMoodAdaptation } from '../moodAdapt';
+import { formatQuietRemaining } from '../quietMode';
 import { extractUtrFromText, parseUpiReceiptText } from '../upiReceiptParser';
 import {
   buildWorkoutHeatmap,
@@ -29,7 +30,9 @@ import {
 import {
   applyPlanOverrides,
   computeProgressiveOverload,
+  detectSetPr,
   estimateExercisesDurationMin,
+  moveExercise,
   parseSetReps,
   estimate1Rm,
   inferDemoKindFromMuscle,
@@ -398,5 +401,22 @@ describe('Workout Engine (workoutStats)', () => {
     expect(overridden.exercises[0].name).toBe('Cable Fly');
     expect(overridden.durationMin).toBe(6);
     expect(applyPlanOverrides(basePlan, {})).toBe(basePlan);
+
+    // Reorder exercises
+    const list = [
+      { ...customEx[0], name: 'A' },
+      { ...customEx[0], name: 'B' },
+      { ...customEx[0], name: 'C' },
+    ];
+    expect(moveExercise(list, 1, -1).map((x) => x.name)).toEqual(['B', 'A', 'C']);
+    expect(moveExercise(list, 0, -1).map((x) => x.name)).toEqual(['A', 'B', 'C']);
+
+    // Live PR detection (never fires on first baseline set)
+    expect(detectSetPr('Bench', 60, 8, [], '2027-01-02')).toBeNull();
+    const prHit = detectSetPr('Bench', 65, 8, [{ exerciseName: 'Bench', weightKg: 60, reps: 8, effort: 'good', date: '2026-12-28', ts: 100 }], '2027-01-02');
+    expect(prHit?.reason).toBe('1RM');
+
+    // Quiet mode formatter
+    expect(formatQuietRemaining(new Date(Date.now() + 90 * 60000).toISOString())).toContain('h');
   });
 });

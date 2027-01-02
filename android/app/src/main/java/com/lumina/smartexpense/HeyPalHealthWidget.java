@@ -20,10 +20,12 @@ public class HeyPalHealthWidget extends AppWidgetProvider {
         String sleepText = "0h";
         String screenText = "0m";
         String waterText = "Water: 0 L";
+        boolean pineTheme = false;
 
         if (koraJson != null && !koraJson.isEmpty()) {
             try {
                 JSONObject obj = new JSONObject(koraJson);
+                pineTheme = HeyPalWidgetRefresh.isPineTheme(obj);
                 int score = obj.optInt("healthScore", 0);
                 scoreText = score + "/100";
                 stepsText = obj.optString("stepsText", "0");
@@ -43,6 +45,16 @@ public class HeyPalHealthWidget extends AppWidgetProvider {
         views.setTextViewText(R.id.health_widget_sleep, sleepText);
         views.setTextViewText(R.id.health_widget_screen, screenText);
         views.setTextViewText(R.id.health_widget_water, waterText);
+
+        HeyPalWidgetRefresh.applyRootBg(views, R.id.health_widget_root, pineTheme, R.drawable.heypal_widget_bg);
+        HeyPalWidgetRefresh.applyPillBg(views, R.id.health_widget_open_button, pineTheme, R.drawable.heypal_widget_pill_soft);
+        views.setTextColor(R.id.health_widget_score, pineTheme ? 0xFF7CE0B9 : 0xFF1D7A5F);
+        views.setTextColor(R.id.health_widget_steps, pineTheme ? 0xFFFAF6F1 : 0xFF1D7A5F);
+        views.setTextColor(R.id.health_widget_calories, pineTheme ? 0xFFF5BE98 : 0xFFB56338);
+        views.setTextColor(R.id.health_widget_sleep, pineTheme ? 0xFFD9C7EE : 0xFF6B518A);
+        views.setTextColor(R.id.health_widget_screen, pineTheme ? 0xFFB9D7F2 : 0xFF3B628A);
+        views.setTextColor(R.id.health_widget_water, pineTheme ? 0xFF9ADBC4 : 0xFF1E7585);
+        views.setTextColor(R.id.health_widget_open_button, pineTheme ? 0xFFFAF6F1 : 0xFF2A6B4F);
 
         views.setOnClickPendingIntent(
             R.id.health_widget_root,

@@ -14,6 +14,27 @@ import {
 import { refreshNativeWidgets } from './koraNotifications';
 import { computeWeeklyWorkoutStats } from './workoutStats';
 
+export type WidgetThemeMode = 'cream' | 'pine';
+const WIDGET_THEME_KEY = 'heypal_widget_theme_v1';
+
+export function getWidgetTheme(): WidgetThemeMode {
+  if (typeof window === 'undefined') return 'cream';
+  try {
+    return localStorage.getItem(WIDGET_THEME_KEY) === 'pine' ? 'pine' : 'cream';
+  } catch {
+    return 'cream';
+  }
+}
+
+export async function setWidgetTheme(mode: WidgetThemeMode): Promise<void> {
+  if (typeof window !== 'undefined') {
+    try {
+      localStorage.setItem(WIDGET_THEME_KEY, mode);
+    } catch {}
+  }
+  await syncKoraWidgetSnapshot();
+}
+
 function formatScreenCompact(min: number): string {
   const safe = Math.max(0, Math.round(min || 0));
   if (safe === 0) return '0m';
@@ -146,6 +167,7 @@ export async function syncKoraWidgetSnapshot(): Promise<void> {
           workoutStats.todayMin > 0
             ? `Today: ${workoutStats.todayMin}m · ${workoutStats.todayCalories} kcal`
             : `${workoutStats.totalMin}m this week`,
+        widgetTheme: getWidgetTheme(),
         updatedAt: new Date().toISOString(),
       }),
     });

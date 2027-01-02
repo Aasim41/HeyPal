@@ -20,10 +20,12 @@ public class HeyPalCompanionWidget extends AppWidgetProvider {
         String focusText = "Focus: 0m";
         String bondText = "Bond: 50%";
         int xpPct = 0;
+        boolean pineTheme = false;
 
         if (koraJson != null && !koraJson.isEmpty()) {
             try {
                 JSONObject obj = new JSONObject(koraJson);
+                pineTheme = HeyPalWidgetRefresh.isPineTheme(obj);
                 buddyName = obj.optString("buddyName", "HeyPal");
                 levelText = obj.optString("levelText", "Lv.1");
                 hintText = obj.optString("companionHint", "Ready for a calm session?");
@@ -41,6 +43,15 @@ public class HeyPalCompanionWidget extends AppWidgetProvider {
         views.setTextViewText(R.id.companion_widget_focus, focusText);
         views.setTextViewText(R.id.companion_widget_bond, bondText);
         views.setProgressBar(R.id.companion_widget_progress, 100, xpPct, false);
+
+        HeyPalWidgetRefresh.applyRootBg(views, R.id.companion_widget_root, pineTheme, R.drawable.heypal_widget_bg_amber);
+        HeyPalWidgetRefresh.applyPillBg(views, R.id.companion_widget_focus_btn, pineTheme, R.drawable.heypal_widget_pill_coffee_soft);
+        views.setTextColor(R.id.companion_widget_name, pineTheme ? 0xFFFAF6F1 : 0xFF4A3329);
+        views.setTextColor(R.id.companion_widget_level, pineTheme ? 0xFF7CE0B9 : 0xFF5E402B);
+        views.setTextColor(R.id.companion_widget_hint, pineTheme ? 0xFFCBE8DA : 0xFF5C4434);
+        views.setTextColor(R.id.companion_widget_focus, pineTheme ? 0xFF9ADBC4 : 0xFF7A543B);
+        views.setTextColor(R.id.companion_widget_bond, pineTheme ? 0xFFF5BE98 : 0xFF7A543B);
+        views.setTextColor(R.id.companion_widget_focus_btn, pineTheme ? 0xFFFAF6F1 : 0xFF5E402B);
 
         views.setOnClickPendingIntent(
             R.id.companion_widget_root,

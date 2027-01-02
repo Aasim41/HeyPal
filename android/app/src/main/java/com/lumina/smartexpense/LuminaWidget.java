@@ -22,10 +22,12 @@ public class LuminaWidget extends AppWidgetProvider {
         String displaySteps = "0";
         String displayTask = "All tasks done";
         String displayHeader = "HeyPal";
+        boolean pineTheme = false;
 
         if (koraJson != null && !koraJson.isEmpty()) {
             try {
                 JSONObject obj = new JSONObject(koraJson);
+                pineTheme = HeyPalWidgetRefresh.isPineTheme(obj);
                 displayBudget = obj.optString("remainingBudget", "₹0");
                 String dailyLimit = obj.optString("dailySafeLimit", "");
                 String todaySpent = obj.optString("todaySpent", "₹0");
@@ -54,6 +56,18 @@ public class LuminaWidget extends AppWidgetProvider {
         views.setTextViewText(R.id.widget_streak_text, displayWater);
         views.setTextViewText(R.id.widget_steps_text, displaySteps);
         views.setTextViewText(R.id.widget_budget_label, displayTask);
+
+        HeyPalWidgetRefresh.applyRootBg(views, R.id.widget_root, pineTheme, R.drawable.heypal_widget_bg);
+        HeyPalWidgetRefresh.applyPillBg(views, R.id.widget_focus_button, pineTheme, R.drawable.heypal_widget_pill_soft);
+        HeyPalWidgetRefresh.applyPillBg(views, R.id.widget_water_button, pineTheme, R.drawable.heypal_widget_pill_soft);
+        views.setTextColor(R.id.widget_title, pineTheme ? 0xFF7CE0B9 : 0xFF2A6B4F);
+        views.setTextColor(R.id.widget_streak_text, pineTheme ? 0xFF9ADBC4 : 0xFF1E7585);
+        views.setTextColor(R.id.widget_budget_text, pineTheme ? 0xFFFAF6F1 : 0xFF1A382B);
+        views.setTextColor(R.id.widget_safe_subtitle, pineTheme ? 0xFFCBE8DA : 0xFF5D7466);
+        views.setTextColor(R.id.widget_steps_text, pineTheme ? 0xFF7CE0B9 : 0xFF1D7A5F);
+        views.setTextColor(R.id.widget_budget_label, pineTheme ? 0xFFD9EAE2 : 0xFF5C4434);
+        views.setTextColor(R.id.widget_focus_button, pineTheme ? 0xFFFAF6F1 : 0xFF2A6B4F);
+        views.setTextColor(R.id.widget_water_button, pineTheme ? 0xFFFAF6F1 : 0xFF2A6B4F);
 
         views.setOnClickPendingIntent(R.id.widget_focus_button, HeyPalWidgetRefresh.createDeepLinkIntent(context, "https://localhost/life/focus/", 10));
         views.setOnClickPendingIntent(R.id.widget_water_button, HeyPalWidgetRefresh.createSilentActionIntent(context, "water_250", "{}", 110));

@@ -27,11 +27,13 @@ import {
 } from '@/lib/workoutStats';
 import {
   computeProgressiveOverload,
+  detectSetPr,
   inferDemoKindFromMuscle,
   loadCustomExercises,
   loadExerciseHistory,
   parseSetReps,
   saveCustomExercises,
+  saveExercisePr,
   saveExerciseSetLogs,
   toTemplateExercise,
   type CustomExerciseItem,
@@ -53,6 +55,8 @@ interface ActiveWorkoutDeckProps {
     caloriesEst: number;
     completedSets: number;
     totalSets: number;
+    prCount: number;
+    cleanRests: number;
   }) => void;
 }
 
@@ -105,6 +109,9 @@ export function ActiveWorkoutDeck({
   const [repsMap, setRepsMap] = useState<Record<string, number>>({});
   const [effortMap, setEffortMap] = useState<Record<string, SetEffort>>({});
   const [historyLogs, setHistoryLogs] = useState<ExerciseSetLog[]>([]);
+  const [prBanner, setPrBanner] = useState<string | null>(null);
+  const [prCount, setPrCount] = useState(0);
+  const [cleanRests, setCleanRests] = useState(0);
 
   useEffect(() => {
     setHistoryLogs(loadExerciseHistory());
@@ -133,6 +140,8 @@ export function ActiveWorkoutDeck({
       caloriesEst: cal,
       completedSets: countDone,
       totalSets,
+      prCount,
+      cleanRests,
     });
   };
 
@@ -143,14 +152,26 @@ export function ActiveWorkoutDeck({
     const chosenReps = repsMap[key] ?? overloadNow.nextReps;
     const chosenEffort: SetEffort = effortMap[key] ?? 'good';
 
+    const dateIso = new Date().toISOString().slice(0, 10);
     const setLog: ExerciseSetLog = {
       exerciseName: curEx.name,
       weightKg: chosenWeight,
       reps: chosenReps,
       effort: chosenEffort,
-      date: new Date().toISOString().slice(0, 10),
+      date: dateIso,
       ts: Date.now(),
     };
+    const prHit = detectSetPr(curEx.name, chosenWeight, chosenReps, historyLogs, dateIso);
+    if (prHit) {
+      saveExercisePr(prHit);
+      setPrCount((c) => c + 1);
+      setPrBanner(
+        prHit.reason === '1RM'
+          ? `New PR · Est. 1RM ${prHit.estimated1Rm} kg`
+          : `New PR · ${prHit.reps} reps @ ${prHit.weightKg} kg`
+      );
+      toast.success(`New PR on ${curEx.name}!`);
+    }
     saveExerciseSetLogs([setLog]);
     setHistoryLogs((prev) => [setLog, ...prev]);
 
@@ -229,6 +250,7 @@ export function ActiveWorkoutDeck({
     } else if (phase === 'breathe') {
       startRestPhase();
     } else if (phase === 'rest') {
+      setCleanRests((c) => c + 1);
       advanceToNextSet();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -240,6 +262,7 @@ export function ActiveWorkoutDeck({
     setExIdx(safeIdx);
     setSetIdx(0);
     setShowEditEx(false);
+    setPrBanner(null);
     setPhase('ready');
     setPhaseTotalSec(target.workSec);
     setPhaseRemaining(target.workSec);
@@ -633,7 +656,13 @@ export function ActiveWorkoutDeck({
               </div>
             )}
 
-            {/* Progressive Overload Hint */}
+            {/* Progressive Overload Hint + Live PR Celebration */}
+            {prBanner && (
+              <div className="px-2.5 py-1.5 rounded-xl bg-[#FFF4E4] border border-[#E8B87D] text-[#8E4C14] text-[10px] font-bold flex items-center justify-between">
+                <span>{prBanner}</span>
+                <span>Saved to Trophies</span>
+              </div>
+            )}
             <div className="flex items-center justify-between text-[10px] px-2.5 py-1.5 rounded-xl bg-[#E9F6F0] border border-[#C2E3D4] text-[#14553F] font-semibold">
               <span>
                 {curOverload.lastWeightKg !== null
